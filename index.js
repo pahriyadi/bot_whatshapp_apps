@@ -298,16 +298,16 @@ router.get('/branding/favicon', (req, res) => {
 
 router.post('/api/branding/upload', requireAuth, (req, res) => {
   try {
-    const { type, dataUrl } = req.body || {};
+    const { type, dataUrl, filename: origName } = req.body || {};
     if (type !== 'logo' && type !== 'favicon') {
       return res.status(400).json({ ok: false, error: 'Tipe branding tidak valid.' });
     }
-    const match = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    const match = String(dataUrl || '').match(/^data:([^;]*);base64,(.+)$/);
     if (!match) {
       return res.status(400).json({ ok: false, error: 'Format file gambar tidak valid.' });
     }
 
-    const mime = match[1].toLowerCase();
+    const mime = match[1].toLowerCase().trim();
     const extMap = {
       'image/png': 'png',
       'image/jpeg': 'jpg',
@@ -315,11 +315,19 @@ router.post('/api/branding/upload', requireAuth, (req, res) => {
       'image/svg+xml': 'svg',
       'image/webp': 'webp',
       'image/x-icon': 'ico',
-      'image/vnd.microsoft.icon': 'ico'
+      'image/vnd.microsoft.icon': 'ico',
+      'image/ico': 'ico',
+      'image/icon': 'ico'
     };
-    const ext = extMap[mime];
+    let ext = extMap[mime];
+    if (!ext && origName) {
+      const fileExt = path.extname(String(origName)).toLowerCase().replace('.', '');
+      if (['png', 'jpg', 'jpeg', 'svg', 'webp', 'ico'].includes(fileExt)) {
+        ext = fileExt === 'jpeg' ? 'jpg' : fileExt;
+      }
+    }
     if (!ext) {
-      return res.status(400).json({ ok: false, error: 'Gunakan gambar PNG, JPG, SVG, WEBP, atau ICO.' });
+      return res.status(400).json({ ok: false, error: `Format (${mime || 'unknown'}) tidak didukung. Gunakan PNG, JPG, SVG, WEBP, atau ICO.` });
     }
 
     const buffer = Buffer.from(match[2], 'base64');
@@ -339,7 +347,7 @@ router.post('/api/branding/upload', requireAuth, (req, res) => {
     else meta.faviconFile = filename;
     saveBrandingMeta(meta);
 
-    return res.json({ ok: true, message: `${type === 'logo' ? 'Logo' : 'Favicon'} berhasil diperbarui.` });
+    return res.json({ ok: true, message: `${type === 'logo' ? 'Logo' : 'Favicon'} berhasil disimpan.` });
   } catch (err) {
     return res.status(500).json({ ok: false, error: `Gagal mengupload gambar: ${err.message}` });
   }

@@ -26,26 +26,5 @@
     "sudah",
     "kirim"
   ],
-  "pesanBalasan": "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nAlhamdulillah, terima kasih Bapak/Ibu telah mempercayakan penyaluran Zakat, Infak, dan Sedekah (ZIS) melalui BAZNAS Kabupaten Sumbawa.\n\nBukti transfer yang Bapak/Ibu kirimkan telah kami terima. Selanjutnya, admin kami akan melakukan pencatatan dan verifikasi transaksi.\n\nSemoga setiap rupiah yang Bapak/Ibu titipkan menjadi amal kebaikan, membawa keberkahan bagi keluarga, serta memberikan manfaat bagi saudara-saudara kita yang membutuhkan.\n\nآجَرَكَ اللَّهُ فِيمَا أَعْطَيْتَ، وَبَارَكَ لَكَ فِيمَا أَبْقَيْتَ، وَجَعَلَهُ لَكَ طَهُورًا\n\n(Semoga Allah memberikan pahala atas apa yang telah engkau berikan, memberkahi harta yang masih engkau sisakan, dan menjadikannya sebagai pembersih bagi dirimu dan hartamu.)\n\nAamiin Ya Rabbal 'Alamin.\n\nINFORMASI REKENING RESMI BAZNAS KABUPATEN SUMBAWA\n\nBank NTB Syariah\nAtas Nama: BAZNAS Kabupaten Sumbawa\nRekening Zakat: 0042100208006\nRekening Infak/Sedekah: 0042220955015\n\nInformasi lebih lanjut mengenai layanan dan program BAZNAS Kabupa",
-  "allowedEmails": [],
-  "enableTransferHistory": true,
-  "enableDynamicVariables": true,
-  "enablePerGroupTemplates": false,
-  "groupTemplates": [],
-  "autoReplyPaused": false,
-  "enableWorkingHours": false,
-  "workingHoursStart": "08:00",
-  "workingHoursEnd": "16:00",
-  "workingDays": [
-    1,
-    2,
-    3,
-    4,
-    5
-  ],
-  "offHoursAction": "custom_reply",
-  "offHoursMessage": "Terima kasih Bapak/Ibu *{nama}*. Pesan Anda di grup *{grup}* telah kami terima dan akan segera diproses oleh admin pada jam kerja (08.00–16.00 WITA).",
-  "enableManualBroadcast": true,
-  "enableLogoutAlert": false,
-  "logoutAlertWebhookUrl": ""
+  "pesanBalasan": "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nAlhamdulillah, terima kasih Bapak/Ibu telah mempercayakan penyaluran Zakat, Infak, dan Sedekah (ZIS) melalui BAZNAS Kabupaten Sumbawa.\n\nBukti transfer yang Bapak/Ibu kirimkan telah kami terima. Selanjutnya, admin kami akan melakukan pencatatan dan verifikasi transaksi.\n\nSemoga setiap rupiah yang Bapak/Ibu titipkan menjadi amal kebaikan, membawa keberkahan bagi keluarga, serta memberikan manfaat bagi saudara-saudara kita yang membutuhkan.\n\nآجَرَكَ اللَّهُ فِيمَا أَعْطَيْتَ، وَبَارَكَ لَكَ فِيمَا أَبْقَيْتَ، وَجَعَلَهُ لَكَ طَهُورًا\n\n(Semoga Allah memberikan pahala atas apa yang telah engkau berikan, memberkahi harta yang masih engkau sisakan, dan menjadikannya sebagai pembersih bagi dirimu dan hartamu.)\n\nAamiin Ya Rabbal 'Alamin.\n\nINFORMASI REKENING RESMI BAZNAS KABUPATEN SUMBAWA\n\nBank NTB Syariah\nAtas Nama: BAZNAS Kabupaten Sumbawa\nRekening Zakat: 0042100208006\nRekening Infak/Sedekah: 0042220955015\n\nInformasi lebih lanjut mengenai layanan dan program BAZNAS Kabupa"
 }

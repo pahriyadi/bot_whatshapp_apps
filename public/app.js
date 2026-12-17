@@ -724,6 +724,13 @@ const faviconFileInput = document.getElementById('faviconFileInput');
 const uploadLogoBtn = document.getElementById('uploadLogoBtn');
 const uploadFaviconBtn = document.getElementById('uploadFaviconBtn');
 const resetBrandingBtn = document.getElementById('resetBrandingBtn');
+const brandingAlert = document.getElementById('brandingAlert');
+
+function showBrandingAlert(message, isError = false) {
+  if (!brandingAlert) return showAlert(message, isError);
+  brandingAlert.textContent = message;
+  brandingAlert.className = `alert show ${isError ? 'alert-error' : 'alert-success'}`;
+}
 
 function refreshBrandingImages() {
   const bust = `t=${Date.now()}`;
@@ -743,28 +750,31 @@ function readFileAsDataUrl(file) {
 async function handleBrandingUpload(type, inputEl, btnEl) {
   const file = inputEl.files && inputEl.files[0];
   if (!file) {
-    showAlert(`Pilih file ${type === 'logo' ? 'logo' : 'favicon'} terlebih dahulu.`, true);
+    showBrandingAlert(`Pilih file ${type === 'logo' ? 'logo' : 'favicon'} terlebih dahulu.`, true);
     return;
   }
   if (file.size > 1.5 * 1024 * 1024) {
-    showAlert('Ukuran file maksimal 1,5 MB.', true);
+    showBrandingAlert('Ukuran file maksimal 1,5 MB.', true);
     return;
   }
+  const origText = btnEl.textContent;
   btnEl.disabled = true;
+  btnEl.textContent = 'Mengupload...';
   try {
     const dataUrl = await readFileAsDataUrl(file);
     const res = await apiFetch('api/branding/upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type, dataUrl })
+      body: JSON.stringify({ type, dataUrl, filename: file.name })
     });
     inputEl.value = '';
     refreshBrandingImages();
-    showAlert(res.message || 'Gambar berhasil diupload.', false);
+    showBrandingAlert(res.message || 'Gambar berhasil disimpan.', false);
   } catch (err) {
-    showAlert(err.message, true);
+    showBrandingAlert(err.message, true);
   } finally {
     btnEl.disabled = false;
+    btnEl.textContent = origText;
   }
 }
 
@@ -777,9 +787,9 @@ resetBrandingBtn.addEventListener('click', async () => {
   try {
     const res = await apiFetch('api/branding/reset', { method: 'POST' });
     refreshBrandingImages();
-    showAlert(res.message || 'Logo dan favicon dikembalikan ke default.', false);
+    showBrandingAlert(res.message || 'Logo dan favicon dikembalikan ke default.', false);
   } catch (err) {
-    showAlert(err.message, true);
+    showBrandingAlert(err.message, true);
   } finally {
     resetBrandingBtn.disabled = false;
   }
