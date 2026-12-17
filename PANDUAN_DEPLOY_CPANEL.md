@@ -59,3 +59,23 @@ Di menu **Cron Jobs** cPanel, tambahkan jadwal setiap **5 menit** (`*/5 * * * *`
 ```bash
 curl -s https://baznassumbawa.id/wa_blass/health > /dev/null 2>&1
 ```
+
+---
+
+## 4. Setup Login dengan Google (Google OAuth 2.0)
+
+Agar dashboard lebih aman, Anda bisa mengaktifkan tombol **Masuk dengan Google** dan membatasi akses hanya untuk email admin tertentu:
+
+1. Buka [Google Cloud Console](https://console.cloud.google.com/) -> **APIs & Services** -> **Credentials**.
+2. Klik **Create Credentials** -> **OAuth client ID** -> pilih **Web application**.
+3. Pada **Authorized redirect URIs**, tambahkan:
+   - Produksi (cPanel): `https://baznassumbawa.id/wa_blass/auth/google/callback`
+   - Lokal (opsional): `http://localhost:3000/auth/google/callback`
+4. Salin **Client ID** dan **Client Secret**.
+5. Di cPanel -> **Setup Node.js App** -> **Edit** aplikasi `wa_blass` -> tambahkan **Environment variables**:
+   - `GOOGLE_CLIENT_ID` = *(Client ID dari Google)*
+   - `GOOGLE_CLIENT_SECRET` = *(Client Secret dari Google)*
+   - `ADMIN_EMAILS` = email Google yang diizinkan masuk (pisahkan koma jika lebih dari satu, misal `admin@baznassumbawa.id, emailanda@gmail.com`)
+6. Klik **Save** lalu **Restart**.
+7. Buka `https://baznassumbawa.id/wa_blass/`, tombol **"Masuk dengan Google"** akan otomatis muncul di halaman login.
+

@@ -28,6 +28,42 @@ function getAdminPassword() {
     : 'baznas123';
 }
 
+function getAllowedEmails() {
+  const raw =
+    process.env.ADMIN_EMAILS && process.env.ADMIN_EMAILS.trim() !== ''
+      ? process.env.ADMIN_EMAILS
+      : Array.isArray(loadConfig().allowedEmails)
+        ? loadConfig().allowedEmails.join(',')
+        : '';
+  return raw
+    .split(/[,\r\n]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function getGoogleConfig() {
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  return {
+    enabled: Boolean(clientId && clientSecret),
+    clientId,
+    clientSecret,
+    redirectUri: (process.env.GOOGLE_REDIRECT_URI || '').trim()
+  };
+}
+
+function getBasePath(req) {
+  return req.baseUrl || (req.originalUrl.startsWith('/wa_blass') ? '/wa_blass' : '');
+}
+
+function getCallbackUrl(req, googleCfg) {
+  if (googleCfg.redirectUri) return googleCfg.redirectUri;
+  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+  const host = req.headers['x-forwarded-host'] || req.get('host');
+  const basePath = getBasePath(req);
+  return `${proto}://${host}${basePath}/auth/google/callback`;
+}
+
 function getSessionSecret() {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim() !== '') {
     return process.env.SESSION_SECRET.trim();
@@ -45,9 +81,9 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function createSessionToken() {
+function createSessionToken(user = {}) {
   const exp = Date.now() + SESSION_MAX_AGE_MS;
-  const payload = Buffer.from(JSON.stringify({ exp })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ exp, email: user.email || null, name: user.name || null })).toString('base64url');
   const sig = crypto
     .createHmac('sha256', getSessionSecret())
     .update(payload)
@@ -91,8 +127,8 @@ function isAuthenticated(req) {
   return verifySessionToken(cookies[COOKIE_NAME]);
 }
 
-function setSessionCookie(req, res) {
-  const token = createSessionToken();
+function setSessionCookie(req, res, user = {}) {
+  const token = createSessionToken(user);
   const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
@@ -152,7 +188,108 @@ router.get('/login', (req, res) => {
 
 router.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
-// Auth API
+// Auth API & Google OAuth
+router.get('/api/auth-info', (req, res) => {
+  const googleCfg = getGoogleConfig();
+  res.json({
+    ok: true,
+    googleEnabled: googleCfg.enabled
+  });
+});
+
+router.get('/auth/google', (req, res) => {
+  const googleCfg = getGoogleConfig();
+  if (!googleCfg.enabled) {
+    return res.redirect('../login.html?error=' + encodeURIComponent('Login Google belum dikonfigurasi di server.'));
+  }
+
+  const state = crypto.randomBytes(16).toString('hex');
+  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.cookie('baznas_oauth_state', state, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isSecure,
+    maxAge: 10 * 60 * 1000,
+    path: '/'
+  });
+
+  const params = new URLSearchParams({
+    client_id: googleCfg.clientId,
+    redirect_uri: getCallbackUrl(req, googleCfg),
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    prompt: 'select_account'
+  });
+
+  return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+
+router.get('/auth/google/callback', async (req, res) => {
+  const basePath = getBasePath(req);
+  const loginFail = (msg) => res.redirect(`${basePath}/login.html?error=${encodeURIComponent(msg)}`);
+
+  try {
+    const googleCfg = getGoogleConfig();
+    if (!googleCfg.enabled) {
+      return loginFail('Login Google belum dikonfigurasi.');
+    }
+
+    const { code, state, error } = req.query;
+    if (error) {
+      return loginFail(`Login Google dibatalkan (${error}).`);
+    }
+
+    const cookies = parseCookies(req);
+    const savedState = cookies.baznas_oauth_state;
+    res.clearCookie('baznas_oauth_state', { path: '/' });
+
+    if (!code || !state || !savedState || !safeEqual(state, savedState)) {
+      return loginFail('Sesi OAuth tidak valid. Silakan coba lagi.');
+    }
+
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: googleCfg.clientId,
+        client_secret: googleCfg.clientSecret,
+        redirect_uri: getCallbackUrl(req, googleCfg),
+        grant_type: 'authorization_code'
+      })
+    });
+
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData.access_token) {
+      return loginFail('Gagal memverifikasi token Google.');
+    }
+
+    const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` }
+    });
+    const profile = await userRes.json();
+
+    if (!userRes.ok || !profile.email || !profile.email_verified) {
+      return loginFail('Email Google tidak terverifikasi.');
+    }
+
+    const email = String(profile.email).toLowerCase();
+    const allowedEmails = getAllowedEmails();
+    if (allowedEmails.length === 0) {
+      return loginFail('Daftar ADMIN_EMAILS belum diatur di server.');
+    }
+    if (!allowedEmails.includes(email)) {
+      return loginFail(`Akun ${email} tidak memiliki izin admin.`);
+    }
+
+    setSessionCookie(req, res, { email, name: profile.name || email });
+    return res.redirect(`${basePath}/`);
+  } catch (err) {
+    return loginFail(`Terjadi kesalahan saat login Google: ${err.message}`);
+  }
+});
+
 router.post('/api/login', (req, res) => {
   const password = req.body?.password || '';
   if (!safeEqual(password, getAdminPassword())) {
@@ -196,6 +333,8 @@ router.get('/api/config', requireAuth, (req, res) => {
       cooldownDetik: Number(cfg.cooldownDetik) || 15,
       kataKunci: Array.isArray(cfg.kataKunci) ? cfg.kataKunci : [],
       pesanBalasan: cfg.pesanBalasan || '',
+      allowedEmails: Array.isArray(cfg.allowedEmails) ? cfg.allowedEmails : [],
+      usingEnvEmails: Boolean(process.env.ADMIN_EMAILS && process.env.ADMIN_EMAILS.trim() !== ''),
       usingEnvPassword: Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim() !== '')
     }
   });
@@ -216,13 +355,18 @@ router.post('/api/config', requireAuth, (req, res) => {
 
     const cooldownDetik = Math.max(1, Math.min(3600, Number(body.cooldownDetik) || 15));
 
+    const allowedEmails = Array.isArray(body.allowedEmails)
+      ? body.allowedEmails.map((s) => String(s).trim().toLowerCase()).filter(Boolean)
+      : current.allowedEmails || [];
+
     const nextConfig = {
       targetGroupNames,
       balasGambarTanpaCaption: Boolean(body.balasGambarTanpaCaption),
       balasTeksDenganKataKunci: Boolean(body.balasTeksDenganKataKunci),
       cooldownDetik,
       kataKunci,
-      pesanBalasan: typeof body.pesanBalasan === 'string' ? body.pesanBalasan : current.pesanBalasan || ''
+      pesanBalasan: typeof body.pesanBalasan === 'string' ? body.pesanBalasan : current.pesanBalasan || '',
+      allowedEmails
     };
 
     const newAdminPassword = typeof body.newAdminPassword === 'string' ? body.newAdminPassword.trim() : '';

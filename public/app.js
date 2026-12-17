@@ -144,6 +144,15 @@ async function loadConfigForm() {
     document.getElementById('balasGambarTanpaCaption').checked = Boolean(config.balasGambarTanpaCaption);
     document.getElementById('balasTeksDenganKataKunci').checked = Boolean(config.balasTeksDenganKataKunci);
     document.getElementById('pesanBalasan').value = config.pesanBalasan || '';
+    document.getElementById('allowedEmails').value = (config.allowedEmails || []).join(', ');
+
+    const emailsHint = document.getElementById('emailsHint');
+    if (config.usingEnvEmails) {
+      document.getElementById('allowedEmails').disabled = true;
+      emailsHint.textContent = 'Daftar email diatur melalui Environment Variable (ADMIN_EMAILS) di server.';
+    } else {
+      emailsHint.textContent = 'Hanya email Google di daftar ini yang boleh login ke dashboard.';
+    }
 
     const pwdWrap = document.getElementById('passwordFieldWrap');
     const pwdHint = document.getElementById('passwordHint');
@@ -190,6 +199,11 @@ configForm.addEventListener('submit', async (e) => {
       balasGambarTanpaCaption: document.getElementById('balasGambarTanpaCaption').checked,
       balasTeksDenganKataKunci: document.getElementById('balasTeksDenganKataKunci').checked,
       pesanBalasan: document.getElementById('pesanBalasan').value,
+      allowedEmails: document
+        .getElementById('allowedEmails')
+        .value.split(/[,\r\n]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
       newAdminPassword: document.getElementById('newAdminPassword').value
     };
 
