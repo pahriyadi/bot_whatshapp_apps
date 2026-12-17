@@ -717,6 +717,74 @@ logoutBtn.addEventListener('click', async () => {
   }
 });
 
+const siteFavicon = document.getElementById('siteFavicon');
+const sidebarLogo = document.getElementById('sidebarLogo');
+const logoFileInput = document.getElementById('logoFileInput');
+const faviconFileInput = document.getElementById('faviconFileInput');
+const uploadLogoBtn = document.getElementById('uploadLogoBtn');
+const uploadFaviconBtn = document.getElementById('uploadFaviconBtn');
+const resetBrandingBtn = document.getElementById('resetBrandingBtn');
+
+function refreshBrandingImages() {
+  const bust = `t=${Date.now()}`;
+  if (sidebarLogo) sidebarLogo.src = `${API_BASE}branding/logo?${bust}`;
+  if (siteFavicon) siteFavicon.href = `${API_BASE}branding/favicon?${bust}`;
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleBrandingUpload(type, inputEl, btnEl) {
+  const file = inputEl.files && inputEl.files[0];
+  if (!file) {
+    showAlert(`Pilih file ${type === 'logo' ? 'logo' : 'favicon'} terlebih dahulu.`, true);
+    return;
+  }
+  if (file.size > 1.5 * 1024 * 1024) {
+    showAlert('Ukuran file maksimal 1,5 MB.', true);
+    return;
+  }
+  btnEl.disabled = true;
+  try {
+    const dataUrl = await readFileAsDataUrl(file);
+    const res = await apiFetch('api/branding/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, dataUrl })
+    });
+    inputEl.value = '';
+    refreshBrandingImages();
+    showAlert(res.message || 'Gambar berhasil diupload.', false);
+  } catch (err) {
+    showAlert(err.message, true);
+  } finally {
+    btnEl.disabled = false;
+  }
+}
+
+uploadLogoBtn.addEventListener('click', () => handleBrandingUpload('logo', logoFileInput, uploadLogoBtn));
+uploadFaviconBtn.addEventListener('click', () => handleBrandingUpload('favicon', faviconFileInput, uploadFaviconBtn));
+
+resetBrandingBtn.addEventListener('click', async () => {
+  if (!confirm('Kembalikan logo dan favicon ke gambar default?')) return;
+  resetBrandingBtn.disabled = true;
+  try {
+    const res = await apiFetch('api/branding/reset', { method: 'POST' });
+    refreshBrandingImages();
+    showAlert(res.message || 'Logo dan favicon dikembalikan ke default.', false);
+  } catch (err) {
+    showAlert(err.message, true);
+  } finally {
+    resetBrandingBtn.disabled = false;
+  }
+});
+
 loadConfigForm();
 fetchStatus();
 fetchContacts();

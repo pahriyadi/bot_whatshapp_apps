@@ -27,7 +27,7 @@ const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
 app.set('trust proxy', 1);
 app.use(
   express.json({
-    limit: '1mb',
+    limit: '3mb',
     verify: (req, res, buf) => {
       req.rawBody = buf;
     }
@@ -222,6 +222,25 @@ function runAutoDeploy() {
   });
 }
 
+const DATA_DIR = path.join(__dirname, 'data');
+const BRANDING_META_PATH = path.join(DATA_DIR, 'branding.json');
+
+function loadBrandingMeta() {
+  try {
+    if (!fs.existsSync(BRANDING_META_PATH)) return {};
+    return JSON.parse(fs.readFileSync(BRANDING_META_PATH, 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveBrandingMeta(meta) {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(BRANDING_META_PATH, JSON.stringify(meta, null, 2), 'utf8');
+}
+
 // Health check publik (berguna untuk monitoring / Cron Job cPanel)
 router.get('/health', (req, res) => {
   const state = getBotState();
@@ -255,6 +274,85 @@ router.get('/login', (req, res) => {
 });
 
 router.use(express.static(path.join(__dirname, 'public'), { index: false }));
+
+// Branding (Logo & Favicon kustom, fallback ke public/favicon.svg)
+router.get('/branding/logo', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  const meta = loadBrandingMeta();
+  const customPath = meta.logoFile ? path.join(DATA_DIR, path.basename(meta.logoFile)) : null;
+  if (customPath && fs.existsSync(customPath)) {
+    return res.sendFile(customPath);
+  }
+  return res.sendFile(path.join(__dirname, 'public', 'favicon.svg'));
+});
+
+router.get('/branding/favicon', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  const meta = loadBrandingMeta();
+  const customPath = meta.faviconFile ? path.join(DATA_DIR, path.basename(meta.faviconFile)) : null;
+  if (customPath && fs.existsSync(customPath)) {
+    return res.sendFile(customPath);
+  }
+  return res.sendFile(path.join(__dirname, 'public', 'favicon.svg'));
+});
+
+router.post('/api/branding/upload', requireAuth, (req, res) => {
+  try {
+    const { type, dataUrl } = req.body || {};
+    if (type !== 'logo' && type !== 'favicon') {
+      return res.status(400).json({ ok: false, error: 'Tipe branding tidak valid.' });
+    }
+    const match = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (!match) {
+      return res.status(400).json({ ok: false, error: 'Format file gambar tidak valid.' });
+    }
+
+    const mime = match[1].toLowerCase();
+    const extMap = {
+      'image/png': 'png',
+      'image/jpeg': 'jpg',
+      'image/jpg': 'jpg',
+      'image/svg+xml': 'svg',
+      'image/webp': 'webp',
+      'image/x-icon': 'ico',
+      'image/vnd.microsoft.icon': 'ico'
+    };
+    const ext = extMap[mime];
+    if (!ext) {
+      return res.status(400).json({ ok: false, error: 'Gunakan gambar PNG, JPG, SVG, WEBP, atau ICO.' });
+    }
+
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length > 1.5 * 1024 * 1024) {
+      return res.status(400).json({ ok: false, error: 'Ukuran gambar maksimal 1,5 MB.' });
+    }
+
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+
+    const filename = `${type}.${ext}`;
+    fs.writeFileSync(path.join(DATA_DIR, filename), buffer);
+
+    const meta = loadBrandingMeta();
+    if (type === 'logo') meta.logoFile = filename;
+    else meta.faviconFile = filename;
+    saveBrandingMeta(meta);
+
+    return res.json({ ok: true, message: `${type === 'logo' ? 'Logo' : 'Favicon'} berhasil diperbarui.` });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: `Gagal mengupload gambar: ${err.message}` });
+  }
+});
+
+router.post('/api/branding/reset', requireAuth, (req, res) => {
+  try {
+    saveBrandingMeta({});
+    return res.json({ ok: true, message: 'Logo dan favicon dikembalikan ke default.' });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
 
 // Auth API & Google OAuth
 router.get('/api/auth-info', (req, res) => {

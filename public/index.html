@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dashboard - Bot WA BAZNAS</title>
-  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="icon" id="siteFavicon" href="branding/favicon" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-brand" style="display: flex; align-items: center; gap: 10px;">
-        <img src="favicon.svg" alt="Logo Bot WA BAZNAS" width="36" height="36" style="border-radius: 9px; flex-shrink: 0;" />
+        <img src="branding/logo" id="sidebarLogo" alt="Logo Bot WA BAZNAS" width="36" height="36" style="border-radius: 9px; flex-shrink: 0; object-fit: contain;" />
         <div>
           <h1 class="brand-title">Bot WA BAZNAS</h1>
           <p class="brand-sub">Auto-balas bukti transfer</p>
@@ -257,6 +257,28 @@
               </div>
 
               <button type="submit" class="btn btn-primary save-config-btn">Simpan Pengaturan</button>
+
+              <div class="feature-box" style="margin-top: 20px;">
+                <div class="feature-box-head">
+                  <strong style="font-size: 0.92rem;">Upload Logo &amp; Favicon Website</strong>
+                  <button type="button" class="btn" id="resetBrandingBtn">Reset Default</button>
+                </div>
+                <div class="feature-box-body">
+                  <div class="inline-grid">
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label for="logoFileInput">Logo Website (PNG/JPG/SVG/WEBP)</label>
+                      <input type="file" id="logoFileInput" accept="image/*" />
+                      <button type="button" class="btn" id="uploadLogoBtn" style="margin-top: 8px;">Upload Logo</button>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label for="faviconFileInput">Favicon Tab Browser (PNG/ICO/SVG)</label>
+                      <input type="file" id="faviconFileInput" accept="image/*,.ico" />
+                      <button type="button" class="btn" id="uploadFaviconBtn" style="margin-top: 8px;">Upload Favicon</button>
+                    </div>
+                  </div>
+                  <div class="form-hint" style="margin-top: 8px;">Maksimal 1,5 MB. Tersimpan di folder <code>data/</code> sehingga tidak tertimpa saat auto-deploy Git.</div>
+                </div>
+              </div>
             </section>
           </div>
         </form>
