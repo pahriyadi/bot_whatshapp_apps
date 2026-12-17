@@ -406,11 +406,13 @@ function syncFeatureVisibility() {
     document.getElementById('enablePerGroupTemplates').checked ? 'block' : 'none';
   document.getElementById('workingHoursBody').style.display =
     document.getElementById('enableWorkingHours').checked ? 'block' : 'none';
+  document.getElementById('logoutEmailBody').style.display =
+    document.getElementById('enableLogoutEmail').checked ? 'block' : 'none';
   document.getElementById('logoutAlertBody').style.display =
     document.getElementById('enableLogoutAlert').checked ? 'block' : 'none';
 }
 
-['enablePerGroupTemplates', 'enableWorkingHours', 'enableLogoutAlert'].forEach((id) => {
+['enablePerGroupTemplates', 'enableWorkingHours', 'enableLogoutEmail', 'enableLogoutAlert'].forEach((id) => {
   document.getElementById(id).addEventListener('change', syncFeatureVisibility);
 });
 
@@ -528,6 +530,14 @@ async function loadConfigForm() {
 
     document.getElementById('enableTransferHistory').checked = config.enableTransferHistory !== false;
     document.getElementById('enableManualBroadcast').checked = config.enableManualBroadcast !== false;
+    document.getElementById('enableLogoutEmail').checked = Boolean(config.enableLogoutEmail);
+    document.getElementById('logoutAlertEmailTo').value = config.logoutAlertEmailTo || '';
+    document.getElementById('smtpHost').value = config.smtpHost || 'mail.baznassumbawa.id';
+    document.getElementById('smtpPort').value = config.smtpPort || 465;
+    document.getElementById('smtpUser').value = config.smtpUser || '';
+    document.getElementById('smtpPass').placeholder = config.hasSmtpPass
+      ? 'Sudah tersimpan (isi jika ingin ganti)'
+      : 'Masukkan password email SMTP';
     document.getElementById('enableLogoutAlert').checked = Boolean(config.enableLogoutAlert);
     document.getElementById('logoutAlertWebhookUrl').value = config.logoutAlertWebhookUrl || '';
 
@@ -609,6 +619,12 @@ configForm.addEventListener('submit', async (e) => {
       offHoursMessage: document.getElementById('offHoursMessage').value,
       enableTransferHistory: document.getElementById('enableTransferHistory').checked,
       enableManualBroadcast: document.getElementById('enableManualBroadcast').checked,
+      enableLogoutEmail: document.getElementById('enableLogoutEmail').checked,
+      logoutAlertEmailTo: document.getElementById('logoutAlertEmailTo').value.trim(),
+      smtpHost: document.getElementById('smtpHost').value.trim() || 'mail.baznassumbawa.id',
+      smtpPort: Number(document.getElementById('smtpPort').value) || 465,
+      smtpUser: document.getElementById('smtpUser').value.trim(),
+      smtpPass: document.getElementById('smtpPass').value,
       enableLogoutAlert: document.getElementById('enableLogoutAlert').checked,
       logoutAlertWebhookUrl: document.getElementById('logoutAlertWebhookUrl').value.trim(),
       allowedEmails: document
@@ -626,6 +642,7 @@ configForm.addEventListener('submit', async (e) => {
     });
 
     document.getElementById('newAdminPassword').value = '';
+    document.getElementById('smtpPass').value = '';
     showAlert(res.message || 'Pengaturan berhasil disimpan.', false);
     fetchStatus();
   } catch (err) {
@@ -731,6 +748,36 @@ logoutBtn.addEventListener('click', async () => {
     await fetch(`${API_BASE}api/logout`, { method: 'POST' });
   } finally {
     window.location.href = `${API_BASE}login.html`;
+  }
+});
+
+const testEmailBtn = document.getElementById('testEmailBtn');
+const emailAlert = document.getElementById('emailAlert');
+
+testEmailBtn.addEventListener('click', async () => {
+  emailAlert.className = 'alert';
+  testEmailBtn.disabled = true;
+  testEmailBtn.textContent = 'Mengirim...';
+  try {
+    const res = await apiFetch('api/bot/test-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        logoutAlertEmailTo: document.getElementById('logoutAlertEmailTo').value.trim(),
+        smtpHost: document.getElementById('smtpHost').value.trim() || 'mail.baznassumbawa.id',
+        smtpPort: Number(document.getElementById('smtpPort').value) || 465,
+        smtpUser: document.getElementById('smtpUser').value.trim(),
+        smtpPass: document.getElementById('smtpPass').value
+      })
+    });
+    emailAlert.textContent = res.message || 'Email uji coba terkirim.';
+    emailAlert.className = 'alert show alert-success';
+  } catch (err) {
+    emailAlert.textContent = err.message;
+    emailAlert.className = 'alert show alert-error';
+  } finally {
+    testEmailBtn.disabled = false;
+    testEmailBtn.textContent = 'Kirim Test Email';
   }
 });
 

@@ -9,6 +9,7 @@ const {
   resetSession,
   sendManualMessage,
   sendBulkMessages,
+  sendTestEmail,
   syncContactsFromWhatsApp,
   getContactsList,
   upsertContacts,
@@ -527,6 +528,12 @@ router.get('/api/config', requireAuth, (req, res) => {
       enableManualBroadcast: cfg.enableManualBroadcast,
       enableLogoutAlert: cfg.enableLogoutAlert,
       logoutAlertWebhookUrl: cfg.logoutAlertWebhookUrl,
+      enableLogoutEmail: cfg.enableLogoutEmail,
+      logoutAlertEmailTo: cfg.logoutAlertEmailTo,
+      smtpHost: cfg.smtpHost,
+      smtpPort: cfg.smtpPort,
+      smtpUser: cfg.smtpUser,
+      hasSmtpPass: Boolean(process.env.SMTP_PASS || cfg.smtpPass),
       usingEnvEmails: Boolean(process.env.ADMIN_EMAILS && process.env.ADMIN_EMAILS.trim() !== ''),
       usingEnvPassword: Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim() !== '')
     }
@@ -587,8 +594,17 @@ router.post('/api/config', requireAuth, (req, res) => {
       offHoursMessage: typeof body.offHoursMessage === 'string' ? body.offHoursMessage : current.offHoursMessage,
       enableManualBroadcast: body.enableManualBroadcast !== undefined ? Boolean(body.enableManualBroadcast) : current.enableManualBroadcast,
       enableLogoutAlert: body.enableLogoutAlert !== undefined ? Boolean(body.enableLogoutAlert) : current.enableLogoutAlert,
-      logoutAlertWebhookUrl: typeof body.logoutAlertWebhookUrl === 'string' ? body.logoutAlertWebhookUrl.trim() : current.logoutAlertWebhookUrl
+      logoutAlertWebhookUrl: typeof body.logoutAlertWebhookUrl === 'string' ? body.logoutAlertWebhookUrl.trim() : current.logoutAlertWebhookUrl,
+      enableLogoutEmail: body.enableLogoutEmail !== undefined ? Boolean(body.enableLogoutEmail) : current.enableLogoutEmail,
+      logoutAlertEmailTo: typeof body.logoutAlertEmailTo === 'string' ? body.logoutAlertEmailTo.trim() : current.logoutAlertEmailTo,
+      smtpHost: typeof body.smtpHost === 'string' && body.smtpHost.trim() !== '' ? body.smtpHost.trim() : current.smtpHost,
+      smtpPort: Number(body.smtpPort) || current.smtpPort || 465,
+      smtpUser: typeof body.smtpUser === 'string' ? body.smtpUser.trim() : current.smtpUser
     };
+
+    if (typeof body.smtpPass === 'string' && body.smtpPass.trim() !== '') {
+      nextConfig.smtpPass = body.smtpPass.trim();
+    }
 
     const newAdminPassword = typeof body.newAdminPassword === 'string' ? body.newAdminPassword.trim() : '';
     if (newAdminPassword) {
@@ -607,6 +623,22 @@ router.post('/api/config', requireAuth, (req, res) => {
     return res.json({ ok: true, message: 'Pengaturan berhasil disimpan.' });
   } catch (err) {
     return res.status(500).json({ ok: false, error: `Gagal menyimpan pengaturan: ${err.message}` });
+  }
+});
+
+router.post('/api/bot/test-email', requireAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    await sendTestEmail({
+      logoutAlertEmailTo: body.logoutAlertEmailTo,
+      smtpHost: body.smtpHost,
+      smtpPort: body.smtpPort,
+      smtpUser: body.smtpUser,
+      smtpPass: body.smtpPass || undefined
+    });
+    return res.json({ ok: true, message: 'Email uji coba berhasil dikirim! Silakan cek inbox/spam.' });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: `Gagal kirim email: ${err.message}` });
   }
 });
 

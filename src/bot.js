@@ -1,5 +1,6 @@
 const QRCode = require('qrcode');
 const pino = require('pino');
+const nodemailer = require('nodemailer');
 const fs = require('fs');
 const path = require('path');
 
@@ -88,9 +89,15 @@ function withConfigDefaults(raw = {}) {
         : 'Terima kasih Bapak/Ibu *{nama}*. Pesan Anda di grup *{grup}* telah kami terima dan akan segera diproses oleh admin pada jam kerja (08.00–16.00 WITA).',
     // Fitur 4: Kirim pesan manual dari dashboard
     enableManualBroadcast: raw.enableManualBroadcast !== undefined ? Boolean(raw.enableManualBroadcast) : true,
-    // Fitur 5: Notifikasi logout
+    // Fitur 5: Notifikasi logout (Webhook & Email)
     enableLogoutAlert: Boolean(raw.enableLogoutAlert),
-    logoutAlertWebhookUrl: typeof raw.logoutAlertWebhookUrl === 'string' ? raw.logoutAlertWebhookUrl.trim() : ''
+    logoutAlertWebhookUrl: typeof raw.logoutAlertWebhookUrl === 'string' ? raw.logoutAlertWebhookUrl.trim() : '',
+    enableLogoutEmail: Boolean(raw.enableLogoutEmail),
+    logoutAlertEmailTo: typeof raw.logoutAlertEmailTo === 'string' ? raw.logoutAlertEmailTo.trim() : '',
+    smtpHost: typeof raw.smtpHost === 'string' && raw.smtpHost.trim() !== '' ? raw.smtpHost.trim() : 'mail.baznassumbawa.id',
+    smtpPort: Number(raw.smtpPort) || 465,
+    smtpUser: typeof raw.smtpUser === 'string' ? raw.smtpUser.trim() : '',
+    smtpPass: typeof raw.smtpPass === 'string' ? raw.smtpPass : ''
   };
 }
 
@@ -299,24 +306,79 @@ function resolveReplyText(config, groupName, senderName) {
   return template;
 }
 
+async function sendEmailAlert(config, subject, text) {
+  const smtpPass = (process.env.SMTP_PASS || config.smtpPass || '').trim();
+  const smtpUser = (process.env.SMTP_USER || config.smtpUser || '').trim();
+  const smtpHost = (process.env.SMTP_HOST || config.smtpHost || 'mail.baznassumbawa.id').trim();
+  const smtpPort = Number(process.env.SMTP_PORT || config.smtpPort || 465);
+  const to = String(config.logoutAlertEmailTo || '').trim();
+
+  if (!to || !smtpHost || !smtpUser || !smtpPass) {
+    throw new Error('Pengaturan SMTP Email (Host, User, Password, dan Email Tujuan) belum lengkap.');
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpPort === 465,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass
+    }
+  });
+
+  await transporter.sendMail({
+    from: `"Bot WA BAZNAS" <${smtpUser}>`,
+    to,
+    subject,
+    text
+  });
+}
+
+async function sendTestEmail(overrideConfig = null) {
+  const cfg = overrideConfig ? withConfigDefaults({ ...loadConfig(), ...overrideConfig }) : loadConfig();
+  const waktu = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', hour12: false });
+  await sendEmailAlert(
+    cfg,
+    '[TEST] Notifikasi Email Bot WA BAZNAS',
+    `Assalamu'alaikum,\n\nIni adalah email uji coba dari Dashboard Bot WA BAZNAS (${waktu} WITA).\nJika email ini masuk, berarti notifikasi otomatis saat bot logout sudah siap digunakan.`
+  );
+  addLog('success', `Email uji coba terkirim ke ${cfg.logoutAlertEmailTo}.`);
+}
+
 async function sendLogoutAlert(config) {
-  if (!config.enableLogoutAlert || !config.logoutAlertWebhookUrl) return;
-  try {
-    const payload = {
-      event: 'logged_out',
-      app: 'Bot WA BAZNAS',
-      message: 'Sesi WhatsApp Bot BAZNAS keluar (logged out). Segera buka dashboard dan scan QR Code ulang.',
-      text: '[PERINGATAN] Sesi WhatsApp Bot BAZNAS terputus (Logged Out). Silakan buka dashboard untuk scan QR ulang.',
-      timestamp: new Date().toISOString()
-    };
-    await fetch(config.logoutAlertWebhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    addLog('info', 'Notifikasi alert logout terkirim ke Webhook.');
-  } catch (err) {
-    addLog('error', `Gagal mengirim alert logout: ${err.message}`);
+  if (config.enableLogoutAlert && config.logoutAlertWebhookUrl) {
+    try {
+      const payload = {
+        event: 'logged_out',
+        app: 'Bot WA BAZNAS',
+        message: 'Sesi WhatsApp Bot BAZNAS keluar (logged out). Segera buka dashboard dan scan QR Code ulang.',
+        text: '[PERINGATAN] Sesi WhatsApp Bot BAZNAS terputus (Logged Out). Silakan buka dashboard untuk scan QR ulang.',
+        timestamp: new Date().toISOString()
+      };
+      await fetch(config.logoutAlertWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      addLog('info', 'Notifikasi alert logout terkirim ke Webhook.');
+    } catch (err) {
+      addLog('error', `Gagal mengirim alert logout ke Webhook: ${err.message}`);
+    }
+  }
+
+  if (config.enableLogoutEmail && config.logoutAlertEmailTo) {
+    try {
+      const waktu = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', hour12: false });
+      await sendEmailAlert(
+        config,
+        '[PERINGATAN] Bot WA BAZNAS Logout - Perlu Scan QR Ulang',
+        `Assalamu'alaikum,\n\nSesi WhatsApp Bot WA BAZNAS terputus (Logged Out) pada ${waktu} WITA.\nSilakan buka dashboard (https://baznassumbawa.id/wa_blass/) untuk melakukan scan QR Code ulang.\n\nTerima kasih.`
+      );
+      addLog('info', `Notifikasi alert logout terkirim ke Email ${config.logoutAlertEmailTo}.`);
+    } catch (err) {
+      addLog('error', `Gagal mengirim alert logout ke Email: ${err.message}`);
+    }
   }
 }
 
@@ -770,6 +832,7 @@ module.exports = {
   resetSession,
   sendManualMessage,
   sendBulkMessages,
+  sendTestEmail,
   syncContactsFromWhatsApp,
   getContactsList,
   upsertContacts,
