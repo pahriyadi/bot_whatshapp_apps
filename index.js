@@ -7,8 +7,11 @@ const {
   startBot,
   reconnectBot,
   resetSession,
+  sendManualMessage,
   loadConfig,
   saveConfig,
+  loadHistory,
+  clearHistory,
   getBotState
 } = require('./src/bot');
 
@@ -368,6 +371,7 @@ router.post('/api/logout', (req, res) => {
 // Protected Bot & Config API
 router.get('/api/status', requireAuth, (req, res) => {
   const state = getBotState();
+  const cfg = loadConfig();
   res.json({
     ok: true,
     status: state.status,
@@ -379,6 +383,9 @@ router.get('/api/status', requireAuth, (req, res) => {
     groups: state.groups,
     logs: state.logs,
     stats: state.stats,
+    autoReplyPaused: Boolean(cfg.autoReplyPaused),
+    enableTransferHistory: Boolean(cfg.enableTransferHistory),
+    enableManualBroadcast: Boolean(cfg.enableManualBroadcast),
     uptimeSeconds: Math.floor(process.uptime())
   });
 });
@@ -388,13 +395,27 @@ router.get('/api/config', requireAuth, (req, res) => {
   res.json({
     ok: true,
     config: {
-      targetGroupNames: Array.isArray(cfg.targetGroupNames) ? cfg.targetGroupNames : [],
-      balasGambarTanpaCaption: Boolean(cfg.balasGambarTanpaCaption),
-      balasTeksDenganKataKunci: Boolean(cfg.balasTeksDenganKataKunci),
-      cooldownDetik: Number(cfg.cooldownDetik) || 15,
-      kataKunci: Array.isArray(cfg.kataKunci) ? cfg.kataKunci : [],
-      pesanBalasan: cfg.pesanBalasan || '',
-      allowedEmails: Array.isArray(cfg.allowedEmails) ? cfg.allowedEmails : [],
+      targetGroupNames: cfg.targetGroupNames,
+      balasGambarTanpaCaption: cfg.balasGambarTanpaCaption,
+      balasTeksDenganKataKunci: cfg.balasTeksDenganKataKunci,
+      cooldownDetik: cfg.cooldownDetik,
+      kataKunci: cfg.kataKunci,
+      pesanBalasan: cfg.pesanBalasan,
+      allowedEmails: cfg.allowedEmails,
+      enableTransferHistory: cfg.enableTransferHistory,
+      enableDynamicVariables: cfg.enableDynamicVariables,
+      enablePerGroupTemplates: cfg.enablePerGroupTemplates,
+      groupTemplates: cfg.groupTemplates,
+      autoReplyPaused: cfg.autoReplyPaused,
+      enableWorkingHours: cfg.enableWorkingHours,
+      workingHoursStart: cfg.workingHoursStart,
+      workingHoursEnd: cfg.workingHoursEnd,
+      workingDays: cfg.workingDays,
+      offHoursAction: cfg.offHoursAction,
+      offHoursMessage: cfg.offHoursMessage,
+      enableManualBroadcast: cfg.enableManualBroadcast,
+      enableLogoutAlert: cfg.enableLogoutAlert,
+      logoutAlertWebhookUrl: cfg.logoutAlertWebhookUrl,
       usingEnvEmails: Boolean(process.env.ADMIN_EMAILS && process.env.ADMIN_EMAILS.trim() !== ''),
       usingEnvPassword: Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim() !== '')
     }
@@ -408,26 +429,54 @@ router.post('/api/config', requireAuth, (req, res) => {
 
     const targetGroupNames = Array.isArray(body.targetGroupNames)
       ? body.targetGroupNames.map((s) => String(s).trim()).filter(Boolean)
-      : current.targetGroupNames || [];
+      : current.targetGroupNames;
 
     const kataKunci = Array.isArray(body.kataKunci)
       ? body.kataKunci.map((s) => String(s).trim()).filter(Boolean)
-      : current.kataKunci || [];
-
-    const cooldownDetik = Math.max(1, Math.min(3600, Number(body.cooldownDetik) || 15));
+      : current.kataKunci;
 
     const allowedEmails = Array.isArray(body.allowedEmails)
       ? body.allowedEmails.map((s) => String(s).trim().toLowerCase()).filter(Boolean)
-      : current.allowedEmails || [];
+      : current.allowedEmails;
+
+    const groupTemplates = Array.isArray(body.groupTemplates)
+      ? body.groupTemplates
+          .map((t) => ({
+            groupKeyword: String(t?.groupKeyword || '').trim(),
+            replyText: String(t?.replyText || '').trim()
+          }))
+          .filter((t) => t.groupKeyword && t.replyText)
+      : current.groupTemplates;
+
+    const workingDays = Array.isArray(body.workingDays)
+      ? body.workingDays.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+      : current.workingDays;
+
+    const cooldownDetik = Math.max(1, Math.min(3600, Number(body.cooldownDetik) || 15));
 
     const nextConfig = {
+      ...current,
       targetGroupNames,
       balasGambarTanpaCaption: Boolean(body.balasGambarTanpaCaption),
       balasTeksDenganKataKunci: Boolean(body.balasTeksDenganKataKunci),
       cooldownDetik,
       kataKunci,
-      pesanBalasan: typeof body.pesanBalasan === 'string' ? body.pesanBalasan : current.pesanBalasan || '',
-      allowedEmails
+      pesanBalasan: typeof body.pesanBalasan === 'string' ? body.pesanBalasan : current.pesanBalasan,
+      allowedEmails,
+      enableTransferHistory: body.enableTransferHistory !== undefined ? Boolean(body.enableTransferHistory) : current.enableTransferHistory,
+      enableDynamicVariables: body.enableDynamicVariables !== undefined ? Boolean(body.enableDynamicVariables) : current.enableDynamicVariables,
+      enablePerGroupTemplates: body.enablePerGroupTemplates !== undefined ? Boolean(body.enablePerGroupTemplates) : current.enablePerGroupTemplates,
+      groupTemplates,
+      autoReplyPaused: body.autoReplyPaused !== undefined ? Boolean(body.autoReplyPaused) : current.autoReplyPaused,
+      enableWorkingHours: body.enableWorkingHours !== undefined ? Boolean(body.enableWorkingHours) : current.enableWorkingHours,
+      workingHoursStart: typeof body.workingHoursStart === 'string' ? body.workingHoursStart : current.workingHoursStart,
+      workingHoursEnd: typeof body.workingHoursEnd === 'string' ? body.workingHoursEnd : current.workingHoursEnd,
+      workingDays,
+      offHoursAction: body.offHoursAction === 'ignore' ? 'ignore' : 'custom_reply',
+      offHoursMessage: typeof body.offHoursMessage === 'string' ? body.offHoursMessage : current.offHoursMessage,
+      enableManualBroadcast: body.enableManualBroadcast !== undefined ? Boolean(body.enableManualBroadcast) : current.enableManualBroadcast,
+      enableLogoutAlert: body.enableLogoutAlert !== undefined ? Boolean(body.enableLogoutAlert) : current.enableLogoutAlert,
+      logoutAlertWebhookUrl: typeof body.logoutAlertWebhookUrl === 'string' ? body.logoutAlertWebhookUrl.trim() : current.logoutAlertWebhookUrl
     };
 
     const newAdminPassword = typeof body.newAdminPassword === 'string' ? body.newAdminPassword.trim() : '';
@@ -436,8 +485,6 @@ router.post('/api/config', requireAuth, (req, res) => {
         return res.status(400).json({ ok: false, error: 'Password admin minimal 4 karakter.' });
       }
       nextConfig.adminPassword = newAdminPassword;
-    } else if (current.adminPassword) {
-      nextConfig.adminPassword = current.adminPassword;
     }
 
     saveConfig(nextConfig);
@@ -450,6 +497,60 @@ router.post('/api/config', requireAuth, (req, res) => {
   } catch (err) {
     return res.status(500).json({ ok: false, error: `Gagal menyimpan pengaturan: ${err.message}` });
   }
+});
+
+router.post('/api/bot/toggle-pause', requireAuth, (req, res) => {
+  const current = loadConfig();
+  const nextPaused = !current.autoReplyPaused;
+  saveConfig({ ...current, autoReplyPaused: nextPaused });
+  res.json({
+    ok: true,
+    autoReplyPaused: nextPaused,
+    message: nextPaused ? 'Auto-balas dijeda.' : 'Auto-balas diaktifkan kembali.'
+  });
+});
+
+router.post('/api/bot/send-message', requireAuth, async (req, res) => {
+  try {
+    const cfg = loadConfig();
+    if (!cfg.enableManualBroadcast) {
+      return res.status(403).json({ ok: false, error: 'Fitur kirim pesan manual sedang dinonaktifkan di pengaturan.' });
+    }
+    const { jid, text } = req.body || {};
+    await sendManualMessage(jid, text);
+    return res.json({ ok: true, message: 'Pesan berhasil dikirim ke grup.' });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/api/history', requireAuth, (req, res) => {
+  const cfg = loadConfig();
+  res.json({
+    ok: true,
+    enabled: cfg.enableTransferHistory,
+    items: loadHistory()
+  });
+});
+
+router.get('/api/history/export', requireAuth, (req, res) => {
+  const items = loadHistory();
+  const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
+  const header = ['Waktu', 'Nama Grup', 'Nama Pengirim', 'Nomor WA', 'Keterangan', 'Caption / Pesan'];
+  const rows = items.map((item) =>
+    [item.waktu, item.groupName, item.senderName, item.senderNumber, item.reason, item.caption]
+      .map(csvEscape)
+      .join(',')
+  );
+  const csv = '\uFEFF' + [header.join(','), ...rows].join('\r\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="riwayat_transfer_baznas.csv"');
+  res.send(csv);
+});
+
+router.post('/api/history/clear', requireAuth, (req, res) => {
+  clearHistory();
+  res.json({ ok: true, message: 'Riwayat bukti transfer berhasil dihapus.' });
 });
 
 router.post('/api/bot/reconnect', requireAuth, async (req, res) => {

@@ -1,4 +1,6 @@
 const statusBadge = document.getElementById('statusBadge');
+const pauseBadge = document.getElementById('pauseBadge');
+const pauseToggleBtn = document.getElementById('pauseToggleBtn');
 const qrBox = document.getElementById('qrBox');
 const waAccount = document.getElementById('waAccount');
 const repliesCount = document.getElementById('repliesCount');
@@ -10,8 +12,24 @@ const groupSearchInput = document.getElementById('groupSearchInput');
 const targetGroupChecklist = document.getElementById('targetGroupChecklist');
 const targetGroupNamesInput = document.getElementById('targetGroupNames');
 
+const broadcastSection = document.getElementById('broadcastSection');
+const broadcastForm = document.getElementById('broadcastForm');
+const broadcastGroupSelect = document.getElementById('broadcastGroupSelect');
+const broadcastText = document.getElementById('broadcastText');
+const broadcastAlert = document.getElementById('broadcastAlert');
+const broadcastBtn = document.getElementById('broadcastBtn');
+
+const historyCard = document.getElementById('historyCard');
+const historyTableBody = document.getElementById('historyTableBody');
+const historySearchInput = document.getElementById('historySearchInput');
+const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+
+const addTemplateBtn = document.getElementById('addTemplateBtn');
+const groupTemplatesList = document.getElementById('groupTemplatesList');
+
 let latestGroups = [];
 let lastGroupsSignature = '';
+let latestHistory = [];
 
 const configForm = document.getElementById('configForm');
 const configAlert = document.getElementById('configAlert');
@@ -64,6 +82,14 @@ function renderStatus(data) {
   statusBadge.textContent = info.text;
   statusBadge.className = info.cls;
 
+  const isPaused = Boolean(data.autoReplyPaused);
+  pauseBadge.style.display = isPaused ? 'inline-flex' : 'none';
+  pauseToggleBtn.textContent = isPaused ? 'Aktifkan Auto-Balas' : 'Jeda Auto-Balas';
+  pauseToggleBtn.className = isPaused ? 'btn btn-primary' : 'btn btn-warn';
+
+  broadcastSection.style.display = data.enableManualBroadcast === false ? 'none' : 'block';
+  historyCard.style.display = data.enableTransferHistory === false ? 'none' : 'block';
+
   uptimeText.textContent = formatUptime(data.uptimeSeconds);
   repliesCount.textContent = String(data.stats?.repliesSent ?? 0);
 
@@ -99,6 +125,7 @@ function renderStatus(data) {
   if (sig !== lastGroupsSignature) {
     lastGroupsSignature = sig;
     renderTargetGroupChecklist();
+    renderBroadcastGroupOptions();
   }
 
   groupCount.textContent = `${groups.length} grup`;
@@ -137,10 +164,95 @@ function renderStatus(data) {
   }
 }
 
+function renderBroadcastGroupOptions() {
+  const prevVal = broadcastGroupSelect.value;
+  const opts = ['<option value="">-- Pilih grup --</option>'];
+  for (const g of latestGroups) {
+    opts.push(`<option value="${escapeHtml(g.jid)}">${escapeHtml(g.subject || g.jid)}</option>`);
+  }
+  broadcastGroupSelect.innerHTML = opts.join('');
+  if (prevVal) broadcastGroupSelect.value = prevVal;
+}
+
+function renderHistoryTable() {
+  const q = (historySearchInput.value || '').trim().toLowerCase();
+  const filtered = latestHistory.filter(
+    (item) =>
+      String(item.groupName || '').toLowerCase().includes(q) ||
+      String(item.senderName || '').toLowerCase().includes(q) ||
+      String(item.senderNumber || '').toLowerCase().includes(q) ||
+      String(item.caption || '').toLowerCase().includes(q)
+  );
+
+  if (filtered.length === 0) {
+    historyTableBody.innerHTML = `<tr><td colspan="5" class="brand-sub">Belum ada riwayat transfer yang cocok.</td></tr>`;
+    return;
+  }
+
+  historyTableBody.innerHTML = filtered
+    .slice(0, 200)
+    .map(
+      (item) => `
+      <tr>
+        <td>${escapeHtml(item.waktu)}</td>
+        <td>${escapeHtml(item.groupName)}</td>
+        <td><strong>${escapeHtml(item.senderName)}</strong><br><span class="brand-sub">${escapeHtml(item.senderNumber)}</span></td>
+        <td>${escapeHtml(item.reason)}</td>
+        <td>${escapeHtml(item.caption || '-')}</td>
+      </tr>
+    `
+    )
+    .join('');
+}
+
+async function fetchHistory() {
+  try {
+    const data = await apiFetch('api/history');
+    latestHistory = Array.isArray(data.items) ? data.items : [];
+    renderHistoryTable();
+  } catch {
+    // ignore background fetch errors
+  }
+}
+
+historySearchInput.addEventListener('input', renderHistoryTable);
+
+function addGroupTemplateRow(groupKeyword = '', replyText = '') {
+  const row = document.createElement('div');
+  row.className = 'template-row';
+  row.innerHTML = `
+    <div class="template-row-top">
+      <input type="text" class="tpl-keyword" placeholder="Kata kunci nama grup (misal: UPZ)" value="${escapeHtml(groupKeyword)}" />
+      <button type="button" class="btn btn-danger tpl-remove">Hapus</button>
+    </div>
+    <textarea class="tpl-reply" rows="3" placeholder="Pesan balasan khusus untuk grup ini...">${escapeHtml(replyText)}</textarea>
+  `;
+  row.querySelector('.tpl-remove').addEventListener('click', () => row.remove());
+  groupTemplatesList.appendChild(row);
+}
+
+addTemplateBtn.addEventListener('click', () => addGroupTemplateRow('', ''));
+
+function syncFeatureVisibility() {
+  document.getElementById('groupTemplatesBody').style.display =
+    document.getElementById('enablePerGroupTemplates').checked ? 'block' : 'none';
+  document.getElementById('workingHoursBody').style.display =
+    document.getElementById('enableWorkingHours').checked ? 'block' : 'none';
+  document.getElementById('logoutAlertBody').style.display =
+    document.getElementById('enableLogoutAlert').checked ? 'block' : 'none';
+}
+
+['enablePerGroupTemplates', 'enableWorkingHours', 'enableLogoutAlert'].forEach((id) => {
+  document.getElementById(id).addEventListener('change', syncFeatureVisibility);
+});
+
 async function fetchStatus() {
   try {
     const data = await apiFetch('api/status');
     renderStatus(data);
+    if (data.enableTransferHistory !== false) {
+      fetchHistory();
+    }
   } catch (err) {
     if (err.message !== 'Unauthorized') {
       console.error(err);
@@ -229,6 +341,30 @@ async function loadConfigForm() {
     document.getElementById('pesanBalasan').value = config.pesanBalasan || '';
     document.getElementById('allowedEmails').value = (config.allowedEmails || []).join(', ');
 
+    document.getElementById('enableDynamicVariables').checked = config.enableDynamicVariables !== false;
+    document.getElementById('enablePerGroupTemplates').checked = Boolean(config.enablePerGroupTemplates);
+    groupTemplatesList.innerHTML = '';
+    for (const tpl of config.groupTemplates || []) {
+      addGroupTemplateRow(tpl.groupKeyword, tpl.replyText);
+    }
+
+    document.getElementById('enableWorkingHours').checked = Boolean(config.enableWorkingHours);
+    document.getElementById('workingHoursStart').value = config.workingHoursStart || '08:00';
+    document.getElementById('workingHoursEnd').value = config.workingHoursEnd || '16:00';
+    const daysSet = new Set((config.workingDays || [1, 2, 3, 4, 5]).map(Number));
+    document.querySelectorAll('#workingDaysGroup input[type="checkbox"]').forEach((cb) => {
+      cb.checked = daysSet.has(Number(cb.value));
+    });
+    document.getElementById('offHoursAction').value = config.offHoursAction || 'custom_reply';
+    document.getElementById('offHoursMessage').value = config.offHoursMessage || '';
+
+    document.getElementById('enableTransferHistory').checked = config.enableTransferHistory !== false;
+    document.getElementById('enableManualBroadcast').checked = config.enableManualBroadcast !== false;
+    document.getElementById('enableLogoutAlert').checked = Boolean(config.enableLogoutAlert);
+    document.getElementById('logoutAlertWebhookUrl').value = config.logoutAlertWebhookUrl || '';
+
+    syncFeatureVisibility();
+
     const emailsHint = document.getElementById('emailsHint');
     if (config.usingEnvEmails) {
       document.getElementById('allowedEmails').disabled = true;
@@ -275,6 +411,16 @@ configForm.addEventListener('submit', async (e) => {
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const groupTemplates = Array.from(groupTemplatesList.querySelectorAll('.template-row'))
+      .map((row) => ({
+        groupKeyword: row.querySelector('.tpl-keyword').value.trim(),
+        replyText: row.querySelector('.tpl-reply').value.trim()
+      }))
+      .filter((t) => t.groupKeyword && t.replyText);
+
+    const workingDays = Array.from(document.querySelectorAll('#workingDaysGroup input[type="checkbox"]:checked'))
+      .map((cb) => Number(cb.value));
+
     const payload = {
       targetGroupNames,
       kataKunci,
@@ -282,6 +428,19 @@ configForm.addEventListener('submit', async (e) => {
       balasGambarTanpaCaption: document.getElementById('balasGambarTanpaCaption').checked,
       balasTeksDenganKataKunci: document.getElementById('balasTeksDenganKataKunci').checked,
       pesanBalasan: document.getElementById('pesanBalasan').value,
+      enableDynamicVariables: document.getElementById('enableDynamicVariables').checked,
+      enablePerGroupTemplates: document.getElementById('enablePerGroupTemplates').checked,
+      groupTemplates,
+      enableWorkingHours: document.getElementById('enableWorkingHours').checked,
+      workingHoursStart: document.getElementById('workingHoursStart').value || '08:00',
+      workingHoursEnd: document.getElementById('workingHoursEnd').value || '16:00',
+      workingDays,
+      offHoursAction: document.getElementById('offHoursAction').value,
+      offHoursMessage: document.getElementById('offHoursMessage').value,
+      enableTransferHistory: document.getElementById('enableTransferHistory').checked,
+      enableManualBroadcast: document.getElementById('enableManualBroadcast').checked,
+      enableLogoutAlert: document.getElementById('enableLogoutAlert').checked,
+      logoutAlertWebhookUrl: document.getElementById('logoutAlertWebhookUrl').value.trim(),
       allowedEmails: document
         .getElementById('allowedEmails')
         .value.split(/[,\r\n]+/)
@@ -304,6 +463,58 @@ configForm.addEventListener('submit', async (e) => {
   } finally {
     saveConfigBtn.disabled = false;
     saveConfigBtn.textContent = 'Simpan Pengaturan';
+  }
+});
+
+pauseToggleBtn.addEventListener('click', async () => {
+  pauseToggleBtn.disabled = true;
+  try {
+    await apiFetch('api/bot/toggle-pause', { method: 'POST' });
+    fetchStatus();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    pauseToggleBtn.disabled = false;
+  }
+});
+
+broadcastForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  broadcastAlert.className = 'alert';
+  broadcastBtn.disabled = true;
+  broadcastBtn.textContent = 'Mengirim...';
+  try {
+    const res = await apiFetch('api/bot/send-message', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jid: broadcastGroupSelect.value,
+        text: broadcastText.value
+      })
+    });
+    broadcastText.value = '';
+    broadcastAlert.textContent = res.message || 'Pesan terkirim.';
+    broadcastAlert.className = 'alert show alert-success';
+    fetchStatus();
+  } catch (err) {
+    broadcastAlert.textContent = err.message;
+    broadcastAlert.className = 'alert show alert-error';
+  } finally {
+    broadcastBtn.disabled = false;
+    broadcastBtn.textContent = 'Kirim Pesan Sekarang';
+  }
+});
+
+clearHistoryBtn.addEventListener('click', async () => {
+  if (!confirm('Hapus semua riwayat bukti transfer?')) return;
+  clearHistoryBtn.disabled = true;
+  try {
+    await apiFetch('api/history/clear', { method: 'POST' });
+    fetchHistory();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    clearHistoryBtn.disabled = false;
   }
 });
 

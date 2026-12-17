@@ -12,8 +12,11 @@ const path = require('path');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const CONFIG_PATH = path.join(ROOT_DIR, 'config.json');
 const AUTH_DIR = path.join(ROOT_DIR, 'auth_info');
+const DATA_DIR = path.join(ROOT_DIR, 'data');
+const HISTORY_PATH = path.join(DATA_DIR, 'history.json');
 
 const MAX_LOGS = 100;
+const MAX_HISTORY = 1000;
 const lastReplyPerSender = new Map();
 const groupNameCache = new Map();
 const startTimeSec = Math.floor(Date.now() / 1000);
@@ -39,7 +42,7 @@ const botState = {
 
 function addLog(level, message) {
   const entry = {
-    time: new Date().toLocaleTimeString('id-ID', { hour12: false }),
+    time: new Date().toLocaleTimeString('id-ID', { hour12: false, timeZone: 'Asia/Makassar' }),
     iso: new Date().toISOString(),
     level,
     message
@@ -52,27 +55,94 @@ function addLog(level, message) {
   console.log(`[${entry.time}] [${level.toUpperCase()}] ${message}`);
 }
 
+function withConfigDefaults(raw = {}) {
+  return {
+    targetGroupNames: Array.isArray(raw.targetGroupNames) ? raw.targetGroupNames : [],
+    balasGambarTanpaCaption: raw.balasGambarTanpaCaption !== undefined ? Boolean(raw.balasGambarTanpaCaption) : true,
+    balasTeksDenganKataKunci: raw.balasTeksDenganKataKunci !== undefined ? Boolean(raw.balasTeksDenganKataKunci) : false,
+    cooldownDetik: Number(raw.cooldownDetik) || 15,
+    kataKunci: Array.isArray(raw.kataKunci) ? raw.kataKunci : [],
+    pesanBalasan: typeof raw.pesanBalasan === 'string' ? raw.pesanBalasan : '',
+    allowedEmails: Array.isArray(raw.allowedEmails) ? raw.allowedEmails : [],
+    adminPassword: raw.adminPassword || undefined,
+    // Fitur 1: Rekap riwayat transfer
+    enableTransferHistory: raw.enableTransferHistory !== undefined ? Boolean(raw.enableTransferHistory) : true,
+    // Fitur 2: Variabel dinamis & template per grup
+    enableDynamicVariables: raw.enableDynamicVariables !== undefined ? Boolean(raw.enableDynamicVariables) : true,
+    enablePerGroupTemplates: Boolean(raw.enablePerGroupTemplates),
+    groupTemplates: Array.isArray(raw.groupTemplates) ? raw.groupTemplates : [],
+    // Fitur 3: Jeda cepat & jam operasional
+    autoReplyPaused: Boolean(raw.autoReplyPaused),
+    enableWorkingHours: Boolean(raw.enableWorkingHours),
+    workingHoursStart: raw.workingHoursStart || '08:00',
+    workingHoursEnd: raw.workingHoursEnd || '16:00',
+    workingDays: Array.isArray(raw.workingDays) ? raw.workingDays.map(Number) : [1, 2, 3, 4, 5],
+    offHoursAction: raw.offHoursAction === 'ignore' ? 'ignore' : 'custom_reply',
+    offHoursMessage:
+      typeof raw.offHoursMessage === 'string' && raw.offHoursMessage.trim() !== ''
+        ? raw.offHoursMessage
+        : 'Terima kasih Bapak/Ibu *{nama}*. Pesan Anda di grup *{grup}* telah kami terima dan akan segera diproses oleh admin pada jam kerja (08.00–16.00 WITA).',
+    // Fitur 4: Kirim pesan manual dari dashboard
+    enableManualBroadcast: raw.enableManualBroadcast !== undefined ? Boolean(raw.enableManualBroadcast) : true,
+    // Fitur 5: Notifikasi logout
+    enableLogoutAlert: Boolean(raw.enableLogoutAlert),
+    logoutAlertWebhookUrl: typeof raw.logoutAlertWebhookUrl === 'string' ? raw.logoutAlertWebhookUrl.trim() : ''
+  };
+}
+
 function loadConfig() {
   try {
     const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
-    return JSON.parse(raw);
+    return withConfigDefaults(JSON.parse(raw));
   } catch (err) {
     addLog('error', `Gagal membaca config.json: ${err.message}`);
-    return {
-      targetGroupNames: [],
-      balasGambarTanpaCaption: true,
-      balasTeksDenganKataKunci: false,
-      cooldownDetik: 15,
-      kataKunci: [],
-      pesanBalasan: ''
-    };
+    return withConfigDefaults({});
   }
 }
 
 function saveConfig(nextConfig) {
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(nextConfig, null, 2), 'utf8');
-  refreshGroupTargetFlags(nextConfig);
+  const clean = withConfigDefaults(nextConfig);
+  if (!clean.adminPassword) delete clean.adminPassword;
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(clean, null, 2), 'utf8');
+  refreshGroupTargetFlags(clean);
   addLog('info', 'Konfigurasi config.json berhasil diperbarui melalui dashboard.');
+}
+
+function loadHistory() {
+  try {
+    if (!fs.existsSync(HISTORY_PATH)) return [];
+    const parsed = JSON.parse(fs.readFileSync(HISTORY_PATH, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendHistory(record) {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const list = loadHistory();
+    list.unshift(record);
+    if (list.length > MAX_HISTORY) {
+      list.length = MAX_HISTORY;
+    }
+    fs.writeFileSync(HISTORY_PATH, JSON.stringify(list, null, 2), 'utf8');
+  } catch (err) {
+    addLog('error', `Gagal menyimpan riwayat transfer: ${err.message}`);
+  }
+}
+
+function clearHistory() {
+  try {
+    if (fs.existsSync(HISTORY_PATH)) {
+      fs.writeFileSync(HISTORY_PATH, '[]', 'utf8');
+    }
+    addLog('info', 'Riwayat bukti transfer dibersihkan.');
+  } catch (err) {
+    addLog('error', `Gagal menghapus riwayat: ${err.message}`);
+  }
 }
 
 function refreshGroupTargetFlags(config) {
@@ -87,6 +157,90 @@ function containsKeyword(text, keywords) {
   if (!text || !Array.isArray(keywords)) return false;
   const lower = text.toLowerCase();
   return keywords.some((kw) => lower.includes(String(kw).toLowerCase()));
+}
+
+function isWithinWorkingHours(config) {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Makassar',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(now);
+
+  const map = {};
+  for (const p of parts) {
+    map[p.type] = p.value;
+  }
+
+  const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const dayNum = dayMap[map.weekday] ?? now.getDay();
+  const allowedDays = Array.isArray(config.workingDays) ? config.workingDays : [1, 2, 3, 4, 5];
+  if (!allowedDays.includes(dayNum)) return false;
+
+  const currentMinutes = Number(map.hour) * 60 + Number(map.minute);
+  const [sh, sm] = String(config.workingHoursStart || '08:00').split(':').map(Number);
+  const [eh, em] = String(config.workingHoursEnd || '16:00').split(':').map(Number);
+  const startMinutes = (sh || 0) * 60 + (sm || 0);
+  const endMinutes = (eh || 0) * 60 + (em || 0);
+
+  return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
+}
+
+function applyTemplateVariables(text, { senderName, groupName }) {
+  return String(text || '')
+    .replace(/\{nama\}/gi, senderName || 'Bapak/Ibu')
+    .replace(/\{grup\}/gi, groupName || 'Grup');
+}
+
+function resolveReplyText(config, groupName, senderName) {
+  let template = config.pesanBalasan || '';
+
+  if (config.enableWorkingHours && !isWithinWorkingHours(config)) {
+    if (config.offHoursAction === 'ignore') {
+      return null;
+    }
+    template = config.offHoursMessage || template;
+  } else if (config.enablePerGroupTemplates && Array.isArray(config.groupTemplates)) {
+    const lowerGroup = String(groupName || '').toLowerCase();
+    const matched = config.groupTemplates.find(
+      (item) =>
+        item &&
+        item.groupKeyword &&
+        item.replyText &&
+        lowerGroup.includes(String(item.groupKeyword).toLowerCase())
+    );
+    if (matched) {
+      template = matched.replyText;
+    }
+  }
+
+  if (config.enableDynamicVariables) {
+    return applyTemplateVariables(template, { senderName, groupName });
+  }
+  return template;
+}
+
+async function sendLogoutAlert(config) {
+  if (!config.enableLogoutAlert || !config.logoutAlertWebhookUrl) return;
+  try {
+    const payload = {
+      event: 'logged_out',
+      app: 'Bot WA BAZNAS',
+      message: 'Sesi WhatsApp Bot BAZNAS keluar (logged out). Segera buka dashboard dan scan QR Code ulang.',
+      text: '[PERINGATAN] Sesi WhatsApp Bot BAZNAS terputus (Logged Out). Silakan buka dashboard untuk scan QR ulang.',
+      timestamp: new Date().toISOString()
+    };
+    await fetch(config.logoutAlertWebhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    addLog('info', 'Notifikasi alert logout terkirim ke Webhook.');
+  } catch (err) {
+    addLog('error', `Gagal mengirim alert logout: ${err.message}`);
+  }
 }
 
 function clearReconnectTimer() {
@@ -162,7 +316,7 @@ async function startBot() {
           groupList.sort((a, b) => Number(b.isTarget) - Number(a.isTarget) || a.subject.localeCompare(b.subject));
           botState.groups = groupList;
           addLog('info', `Terdeteksi ${groupList.length} grup WhatsApp.`);
-        } catch (e) {
+        } catch {
           addLog('warn', 'Menunggu pesan masuk untuk mendeteksi daftar grup.');
         }
       }
@@ -181,6 +335,7 @@ async function startBot() {
           botState.phoneNumber = null;
           botState.userName = null;
           addLog('error', 'Sesi WhatsApp keluar (logged out). Gunakan tombol Reset Sesi di dashboard untuk scan QR ulang.');
+          await sendLogoutAlert(loadConfig());
         }
       }
     });
@@ -188,6 +343,10 @@ async function startBot() {
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
       if (type !== 'notify') return;
       const latestConfig = loadConfig();
+
+      if (latestConfig.autoReplyPaused) {
+        return;
+      }
 
       for (const msg of messages) {
         try {
@@ -247,8 +406,8 @@ async function startBot() {
 
           if (!shouldReply) continue;
 
-          const sender = msg.key.participant || remoteJid;
-          const cooldownKey = `${remoteJid}:${sender}`;
+          const senderJid = msg.key.participant || remoteJid;
+          const cooldownKey = `${remoteJid}:${senderJid}`;
           const nowMs = Date.now();
           const prevMs = lastReplyPerSender.get(cooldownKey) || 0;
           const cooldownMs = (Number(latestConfig.cooldownDetik) || 15) * 1000;
@@ -258,16 +417,37 @@ async function startBot() {
             continue;
           }
 
+          const senderName = msg.pushName || 'Bapak/Ibu';
+          const replyText = resolveReplyText(latestConfig, groupName, senderName);
+          if (!replyText) {
+            addLog('info', `Di luar jam operasional (mode abaikan) di grup "${groupName}".`);
+            continue;
+          }
+
           lastReplyPerSender.set(cooldownKey, nowMs);
 
           await sock.sendMessage(
             remoteJid,
-            { text: latestConfig.pesanBalasan },
+            { text: replyText },
             { quoted: msg }
           );
 
           botState.stats.repliesSent += 1;
-          addLog('success', `Balasan terkirim di grup "${groupName}" (${reason}).`);
+          addLog('success', `Balasan terkirim ke ${senderName} di grup "${groupName}" (${reason}).`);
+
+          if (latestConfig.enableTransferHistory) {
+            const senderNumber = senderJid.split('@')[0].split(':')[0];
+            appendHistory({
+              id: `${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
+              timestamp: new Date(nowMs).toISOString(),
+              waktu: new Date(nowMs).toLocaleString('id-ID', { timeZone: 'Asia/Makassar', hour12: false }),
+              groupName,
+              senderName,
+              senderNumber,
+              caption: (caption || textMsg || '').slice(0, 300),
+              reason
+            });
+          }
         } catch (err) {
           addLog('error', `Gagal memproses pesan: ${err.message}`);
         }
@@ -278,6 +458,20 @@ async function startBot() {
     addLog('error', `Gagal menjalankan bot: ${err.message}. Mencoba ulang dalam 5 detik...`);
     reconnectTimer = setTimeout(startBot, 5000);
   }
+}
+
+async function sendManualMessage(jid, text) {
+  if (!activeSock || botState.status !== 'connected') {
+    throw new Error('Bot belum terhubung ke WhatsApp.');
+  }
+  const cleanJid = String(jid || '').trim();
+  const cleanText = String(text || '').trim();
+  if (!cleanJid || !cleanText) {
+    throw new Error('Grup tujuan dan isi pesan wajib diisi.');
+  }
+  await activeSock.sendMessage(cleanJid, { text: cleanText });
+  const groupName = groupNameCache.get(cleanJid) || cleanJid;
+  addLog('success', `Pesan manual terkirim ke grup "${groupName}".`);
 }
 
 async function reconnectBot() {
@@ -330,7 +524,10 @@ module.exports = {
   startBot,
   reconnectBot,
   resetSession,
+  sendManualMessage,
   loadConfig,
   saveConfig,
+  loadHistory,
+  clearHistory,
   getBotState
 };
