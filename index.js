@@ -9,6 +9,7 @@ const {
   resetSession,
   sendManualMessage,
   sendBulkMessages,
+  syncContactsFromWhatsApp,
   getContactsList,
   upsertContacts,
   normalizeWhatsAppTarget,
@@ -625,6 +626,19 @@ router.get('/api/contacts', requireAuth, (req, res) => {
     ok: true,
     items: getContactsList()
   });
+});
+
+router.post('/api/contacts/sync', requireAuth, async (req, res) => {
+  try {
+    const items = await syncContactsFromWhatsApp();
+    return res.json({
+      ok: true,
+      items,
+      message: `Sinkronisasi selesai: ${items.length} kontak ditemukan.`
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
 });
 
 router.post('/api/contacts/add', requireAuth, (req, res) => {

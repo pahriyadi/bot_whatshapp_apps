@@ -180,8 +180,13 @@ function saveContactsToDisk() {
 function upsertContacts(contacts = []) {
   let changed = false;
   for (const c of contacts) {
-    const jid = c?.id || c?.jid || '';
-    if (!jid || !jid.endsWith('@s.whatsapp.net')) continue;
+    const candidate = c?.phoneNumber || c?.id || c?.jid || '';
+    const jid = candidate.endsWith('@s.whatsapp.net')
+      ? candidate
+      : String(c?.id || '').endsWith('@s.whatsapp.net')
+        ? c.id
+        : '';
+    if (!jid) continue;
     const number = jid.split('@')[0].split(':')[0];
     const existing = contactsCache.get(jid) || {};
     const name = c.name || c.notify || c.verifiedName || existing.name || '';
@@ -350,6 +355,7 @@ async function startBot() {
       auth: state,
       logger: pino({ level: 'silent' }),
       printQRInTerminal: false,
+      syncFullHistory: true,
       browser: ['Bot WA BAZNAS', 'Chrome', '1.0.0']
     });
 
@@ -392,6 +398,7 @@ async function startBot() {
           const latestConfig = loadConfig();
           const groups = await sock.groupFetchAllParticipating();
           const groupList = [];
+          const groupContacts = [];
           for (const [jid, meta] of Object.entries(groups)) {
             const subject = meta.subject || '';
             groupNameCache.set(jid, subject);
@@ -399,10 +406,16 @@ async function startBot() {
               subject.toLowerCase().includes(String(t).toLowerCase())
             );
             groupList.push({ jid, subject, isTarget });
+            if (Array.isArray(meta.participants)) {
+              for (const p of meta.participants) {
+                groupContacts.push({ id: p.id, phoneNumber: p.phoneNumber, name: p.name || '' });
+              }
+            }
           }
+          if (groupContacts.length > 0) upsertContacts(groupContacts);
           groupList.sort((a, b) => Number(b.isTarget) - Number(a.isTarget) || a.subject.localeCompare(b.subject));
           botState.groups = groupList;
-          addLog('info', `Terdeteksi ${groupList.length} grup WhatsApp.`);
+          addLog('info', `Terdeteksi ${groupList.length} grup WhatsApp & ${contactsCache.size} kontak.`);
         } catch {
           addLog('warn', 'Menunggu pesan masuk untuk mendeteksi daftar grup.');
         }
@@ -439,6 +452,11 @@ async function startBot() {
         try {
           if (!msg.message) continue;
           if (msg.key.fromMe) continue;
+
+          const participantJid = msg.key.participantAlt || msg.key.participant || msg.key.remoteJid || '';
+          if (participantJid.endsWith('@s.whatsapp.net') && msg.pushName) {
+            upsertContacts([{ id: participantJid, notify: msg.pushName }]);
+          }
 
           const remoteJid = msg.key.remoteJid || '';
           if (!remoteJid.endsWith('@g.us')) continue;
@@ -701,12 +719,54 @@ function getBotState() {
   return botState;
 }
 
+async function syncContactsFromWhatsApp() {
+  if (!activeSock || botState.status !== 'connected') {
+    throw new Error('Bot belum terhubung ke WhatsApp.');
+  }
+
+  // 1. Tarik ulang App State (kontak tersimpan dari HP) bila didukung
+  try {
+    const { ALL_WA_PATCH_NAMES } = await getBaileys();
+    if (typeof activeSock.resyncAppState === 'function') {
+      const patches = Array.isArray(ALL_WA_PATCH_NAMES)
+        ? ALL_WA_PATCH_NAMES
+        : ['critical_unblock_low', 'regular_high', 'regular_low'];
+      await activeSock.resyncAppState(patches, false);
+    }
+  } catch (err) {
+    addLog('warn', `Resync AppState kontak dilewati: ${err.message}`);
+  }
+
+  // 2. Ekstrak nomor anggota dari seluruh grup yang diikuti
+  try {
+    const groups = await activeSock.groupFetchAllParticipating();
+    const extracted = [];
+    for (const meta of Object.values(groups)) {
+      if (Array.isArray(meta.participants)) {
+        for (const p of meta.participants) {
+          extracted.push({ id: p.id, phoneNumber: p.phoneNumber, name: p.name || '' });
+        }
+      }
+    }
+    if (extracted.length > 0) upsertContacts(extracted);
+  } catch {
+    // ignore group fetch error
+  }
+
+  // Beri jeda singkat agar event contacts.upsert dari resync sempat diproses
+  await new Promise((r) => setTimeout(r, 1500));
+  const items = getContactsList();
+  addLog('info', `Sinkronisasi kontak selesai: ${items.length} kontak tersedia.`);
+  return items;
+}
+
 module.exports = {
   startBot,
   reconnectBot,
   resetSession,
   sendManualMessage,
   sendBulkMessages,
+  syncContactsFromWhatsApp,
   getContactsList,
   upsertContacts,
   normalizeWhatsAppTarget,

@@ -301,7 +301,24 @@ broadcastManualNumbers.addEventListener('input', updateBroadcastCount);
   });
 });
 
-refreshContactsBtn.addEventListener('click', fetchContacts);
+refreshContactsBtn.addEventListener('click', async () => {
+  refreshContactsBtn.disabled = true;
+  refreshContactsBtn.textContent = 'Menyinkronkan...';
+  broadcastAlert.className = 'alert';
+  try {
+    const res = await apiFetch('api/contacts/sync', { method: 'POST' });
+    latestContacts = Array.isArray(res.items) ? res.items : [];
+    renderBroadcastContacts();
+    broadcastAlert.textContent = res.message || `Tersinkron ${latestContacts.length} kontak.`;
+    broadcastAlert.className = 'alert show alert-success';
+  } catch (err) {
+    broadcastAlert.textContent = err.message;
+    broadcastAlert.className = 'alert show alert-error';
+  } finally {
+    refreshContactsBtn.disabled = false;
+    refreshContactsBtn.textContent = 'Muat Ulang Kontak';
+  }
+});
 
 addContactBtn.addEventListener('click', async () => {
   const name = newContactName.value.trim();
