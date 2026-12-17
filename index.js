@@ -1,6 +1,8 @@
 const express = require('express');
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
+const { exec } = require('child_process');
 const {
   startBot,
   reconnectBot,
@@ -16,7 +18,14 @@ const COOKIE_NAME = 'baznas_session';
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
 
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '1mb' }));
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    }
+  })
+);
 
 function getAdminPassword() {
   if (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim() !== '') {
@@ -153,6 +162,58 @@ app.use((req, res, next) => {
   }
   return next();
 });
+
+function getWebhookSecret() {
+  if (process.env.WEBHOOK_SECRET && process.env.WEBHOOK_SECRET.trim() !== '') {
+    return process.env.WEBHOOK_SECRET.trim();
+  }
+  return 'BaznasWaBot2026_AutoDeploy_99!';
+}
+
+function runAutoDeploy() {
+  const configPath = path.join(__dirname, 'config.json');
+  const logPath = path.join(__dirname, 'deploy.log');
+  let savedConfig = null;
+
+  try {
+    if (fs.existsSync(configPath)) {
+      savedConfig = fs.readFileSync(configPath, 'utf8');
+    }
+  } catch {
+    savedConfig = null;
+  }
+
+  const cmd = 'git fetch origin main && git reset --hard origin/main && git pull origin main';
+  exec(cmd, { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
+    const now = new Date().toISOString();
+    const output = [stdout, stderr].filter(Boolean).join('\n').trim();
+
+    if (savedConfig !== null) {
+      try {
+        fs.writeFileSync(configPath, savedConfig, 'utf8');
+      } catch {
+        // ignore restore error
+      }
+    }
+
+    const logEntry = `[${now}] ${err ? 'ERROR: ' + err.message : 'SUCCESS'}\n${output}\n---\n`;
+    try {
+      fs.appendFileSync(logPath, logEntry, 'utf8');
+    } catch {
+      // ignore log write error
+    }
+
+    if (!err) {
+      try {
+        const tmpDir = path.join(__dirname, 'tmp');
+        fs.mkdirSync(tmpDir, { recursive: true });
+        fs.writeFileSync(path.join(tmpDir, 'restart.txt'), String(Date.now()), 'utf8');
+      } catch {
+        // ignore restart.txt error
+      }
+    }
+  });
+}
 
 // Health check publik (berguna untuk monitoring / Cron Job cPanel)
 router.get('/health', (req, res) => {
@@ -399,6 +460,43 @@ router.post('/api/bot/reconnect', requireAuth, async (req, res) => {
 router.post('/api/bot/reset-session', requireAuth, async (req, res) => {
   await resetSession();
   res.json({ ok: true, message: 'Sesi dihapus. Silakan scan QR Code baru.' });
+});
+
+// GitHub Webhook Auto-Deploy
+router.all('/webhook/deploy', (req, res) => {
+  const secret = getWebhookSecret();
+  const signature256 = String(req.headers['x-hub-signature-256'] || '');
+  const githubEvent = String(req.headers['x-github-event'] || '');
+  const manualKey = String(req.query.key || '');
+
+  const isValidManual = manualKey !== '' && safeEqual(secret, manualKey);
+  let isValidWebhook = false;
+
+  if (signature256 && req.rawBody) {
+    const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody).digest('hex');
+    isValidWebhook = safeEqual(expected, signature256);
+  }
+
+  if (!isValidWebhook && !isValidManual) {
+    return res.status(403).json({ status: 'error', message: 'Akses ditolak: Signature GitHub Webhook tidak valid.' });
+  }
+
+  if (githubEvent === 'ping') {
+    return res.json({ status: 'success', message: 'Pong! Webhook Bot WA BAZNAS berhasil terhubung.' });
+  }
+
+  if (isValidWebhook && githubEvent === 'push') {
+    const ref = req.body?.ref || '';
+    if (ref && ref !== 'refs/heads/main') {
+      return res.json({ status: 'ignored', message: `Push ke branch '${ref}' diabaikan (hanya refs/heads/main).` });
+    }
+  }
+
+  runAutoDeploy();
+  return res.json({
+    status: 'accepted',
+    message: 'Auto-deploy dimulai (git pull + restart aplikasi).'
+  });
 });
 
 app.use('/wa_blass', router);

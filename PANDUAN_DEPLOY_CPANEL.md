@@ -79,3 +79,20 @@ Agar dashboard lebih aman, Anda bisa mengaktifkan tombol **Masuk dengan Google**
 6. Klik **Save** lalu **Restart**.
 7. Buka `https://baznassumbawa.id/wa_blass/`, tombol **"Masuk dengan Google"** akan otomatis muncul di halaman login.
 
+---
+
+## 5. Pasang Webhook Auto-Deploy di GitHub
+
+Agar setiap `git push` ke branch `main` otomatis menarik pembaruan ke `/home/n1579664/public_html/wa_blass` dan me-restart aplikasi:
+
+1. Buka repository `https://github.com/pahriyadi/bot_whatshapp_apps` -> **Settings** -> **Webhooks** -> **Add webhook**.
+2. Isi konfigurasi berikut:
+   - **Payload URL**: `https://baznassumbawa.id/wa_blass/webhook/deploy`
+   - **Content type**: `application/json`
+   - **Secret**: `BaznasWaBot2026_AutoDeploy_99!` *(atau sesuai env `WEBHOOK_SECRET` jika Anda mengubahnya di cPanel)*
+   - **Which events**: `Just the push event`
+   - Centang **Active**, lalu klik **Add webhook**.
+3. **Pemicu Manual (jika diperlukan)** lewat browser:
+   `https://baznassumbawa.id/wa_blass/webhook/deploy?key=BaznasWaBot2026_AutoDeploy_99!`
+
+
