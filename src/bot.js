@@ -591,10 +591,14 @@ async function sendBulkMessages(targets, text) {
 
   for (let i = 0; i < uniqueJids.length; i++) {
     let jid = uniqueJids[i];
+    let step = 'init';
     try {
+      let checkInfo = 'skipped';
       if (jid.endsWith('@s.whatsapp.net')) {
+        step = 'onWhatsApp';
         try {
           const [waCheck] = await activeSock.onWhatsApp(jid);
+          checkInfo = JSON.stringify(waCheck || null);
           if (waCheck && waCheck.exists === false) {
             throw new Error(`Nomor ${jid.split('@')[0]} tidak terdaftar di WhatsApp.`);
           }
@@ -605,10 +609,11 @@ async function sendBulkMessages(targets, text) {
           if (checkErr.message.includes('tidak terdaftar')) {
             throw checkErr;
           }
-          // Jika onWhatsApp gagal (misal bad-request), tetap lanjut coba kirim langsung ke jid
+          checkInfo = `checkErr:${checkErr.message}`;
         }
       }
 
+      step = 'sendMessage';
       const contact = contactsCache.get(jid);
       const targetName = jid.endsWith('@g.us')
         ? groupNameCache.get(jid) || jid
@@ -622,7 +627,22 @@ async function sendBulkMessages(targets, text) {
       sent += 1;
     } catch (err) {
       failed += 1;
-      const errMsg = `${jid.split('@')[0]}: ${err.message}`;
+      const pkgVer = (() => {
+        try {
+          return require('@whiskeysockets/baileys/package.json').version;
+        } catch {
+          return 'unknown';
+        }
+      })();
+      const extra = JSON.stringify({
+        step,
+        jid,
+        baileys: pkgVer,
+        status: err?.output?.statusCode || null,
+        data: err?.data || null,
+        stack: String(err?.stack || '').split('\n').slice(0, 3).map((s) => s.trim())
+      });
+      const errMsg = `${jid.split('@')[0]}: ${err.message} | ${extra}`;
       errors.push(errMsg);
       addLog('error', `Gagal kirim ke ${errMsg}`);
     }
