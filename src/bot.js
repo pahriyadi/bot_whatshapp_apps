@@ -584,12 +584,20 @@ async function sendBulkMessages(targets, text) {
     let jid = uniqueJids[i];
     try {
       if (jid.endsWith('@s.whatsapp.net')) {
-        const numOnly = jid.split('@')[0];
-        const [waCheck] = await activeSock.onWhatsApp(numOnly);
-        if (!waCheck || !waCheck.exists) {
-          throw new Error(`Nomor ${numOnly} tidak terdaftar di WhatsApp.`);
+        try {
+          const [waCheck] = await activeSock.onWhatsApp(jid);
+          if (waCheck && waCheck.exists === false) {
+            throw new Error(`Nomor ${jid.split('@')[0]} tidak terdaftar di WhatsApp.`);
+          }
+          if (waCheck && waCheck.jid) {
+            jid = waCheck.jid;
+          }
+        } catch (checkErr) {
+          if (checkErr.message.includes('tidak terdaftar')) {
+            throw checkErr;
+          }
+          // Jika onWhatsApp gagal (misal bad-request), tetap lanjut coba kirim langsung ke jid
         }
-        jid = waCheck.jid || jid;
       }
 
       const contact = contactsCache.get(jid);
