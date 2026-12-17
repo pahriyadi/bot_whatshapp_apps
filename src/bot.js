@@ -1,13 +1,15 @@
-const {
-  default: makeWASocket,
-  useMultiFileAuthState,
-  DisconnectReason,
-  fetchLatestBaileysVersion
-} = require('@whiskeysockets/baileys');
 const QRCode = require('qrcode');
 const pino = require('pino');
 const fs = require('fs');
 const path = require('path');
+
+let baileysMod = null;
+async function getBaileys() {
+  if (!baileysMod) {
+    baileysMod = await import('@whiskeysockets/baileys');
+  }
+  return baileysMod;
+}
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const CONFIG_PATH = path.join(ROOT_DIR, 'config.json');
@@ -331,6 +333,13 @@ async function startBot() {
     if (!fs.existsSync(AUTH_DIR)) {
       fs.mkdirSync(AUTH_DIR, { recursive: true });
     }
+
+    const {
+      default: makeWASocket,
+      useMultiFileAuthState,
+      DisconnectReason,
+      fetchLatestBaileysVersion
+    } = await getBaileys();
 
     const config = loadConfig();
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
