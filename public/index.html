@@ -60,9 +60,16 @@
 
       <form id="configForm">
         <div class="form-group">
-          <label for="targetGroupNames">Nama Grup Target (1 nama per baris)</label>
+          <label for="groupSearchInput">Pilih Grup Target (centang atau cari grup)</label>
+          <div class="group-picker">
+            <input type="text" id="groupSearchInput" placeholder="Cari nama grup WhatsApp..." autocomplete="off" />
+            <div class="group-picker-list" id="targetGroupChecklist">
+              <div class="group-row"><span class="brand-sub">Menunggu bot terhubung untuk menampilkan daftar grup...</span></div>
+            </div>
+          </div>
+          <label for="targetGroupNames" style="margin-top: 8px;">Daftar Nama Grup Target (1 nama per baris)</label>
           <textarea id="targetGroupNames" rows="3" placeholder="BIDANG P3IMAS BAZNAS SUMBAWA"></textarea>
-          <div class="form-hint">Bot akan membalas di grup yang namanya mengandung teks di atas (tidak sensitif huruf besar/kecil).</div>
+          <div class="form-hint">Centang grup di atas atau ketik manual. Bot akan membalas di grup yang namanya mengandung teks di atas.</div>
         </div>
 
         <div class="form-group">

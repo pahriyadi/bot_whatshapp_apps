@@ -6,6 +6,12 @@ const uptimeText = document.getElementById('uptimeText');
 const groupCount = document.getElementById('groupCount');
 const groupList = document.getElementById('groupList');
 const logBox = document.getElementById('logBox');
+const groupSearchInput = document.getElementById('groupSearchInput');
+const targetGroupChecklist = document.getElementById('targetGroupChecklist');
+const targetGroupNamesInput = document.getElementById('targetGroupNames');
+
+let latestGroups = [];
+let lastGroupsSignature = '';
 
 const configForm = document.getElementById('configForm');
 const configAlert = document.getElementById('configAlert');
@@ -88,6 +94,13 @@ function renderStatus(data) {
   }
 
   const groups = Array.isArray(data.groups) ? data.groups : [];
+  latestGroups = groups;
+  const sig = groups.map((g) => `${g.jid}:${g.subject}`).join('|');
+  if (sig !== lastGroupsSignature) {
+    lastGroupsSignature = sig;
+    renderTargetGroupChecklist();
+  }
+
   groupCount.textContent = `${groups.length} grup`;
   if (groups.length === 0) {
     groupList.innerHTML = `<div class="group-row"><span class="brand-sub">Belum ada grup terdeteksi.</span></div>`;
@@ -135,10 +148,80 @@ async function fetchStatus() {
   }
 }
 
+function getTextareaTargets() {
+  return targetGroupNamesInput.value
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isGroupChecked(subject, targets) {
+  const lower = String(subject || '').toLowerCase();
+  if (!lower) return false;
+  return targets.some((t) => lower.includes(t.toLowerCase()));
+}
+
+function renderTargetGroupChecklist() {
+  const query = (groupSearchInput.value || '').trim().toLowerCase();
+  const targets = getTextareaTargets();
+
+  if (latestGroups.length === 0) {
+    targetGroupChecklist.innerHTML = `<div class="group-row"><span class="brand-sub">Belum ada grup terdeteksi. Hubungkan WhatsApp terlebih dahulu.</span></div>`;
+    return;
+  }
+
+  const filtered = latestGroups.filter((g) =>
+    String(g.subject || '').toLowerCase().includes(query)
+  );
+
+  if (filtered.length === 0) {
+    targetGroupChecklist.innerHTML = `<div class="group-row"><span class="brand-sub">Tidak ada grup yang cocok dengan "${escapeHtml(groupSearchInput.value)}".</span></div>`;
+    return;
+  }
+
+  targetGroupChecklist.innerHTML = filtered
+    .map((g) => {
+      const subject = g.subject || '(Tanpa Nama)';
+      const checked = isGroupChecked(subject, targets) ? 'checked' : '';
+      return `
+        <label class="group-check-item">
+          <input type="checkbox" class="group-check-box" data-subject="${escapeHtml(subject)}" ${checked} />
+          <span>${escapeHtml(subject)}</span>
+        </label>
+      `;
+    })
+    .join('');
+}
+
+groupSearchInput.addEventListener('input', renderTargetGroupChecklist);
+
+targetGroupChecklist.addEventListener('change', (e) => {
+  const cb = e.target;
+  if (!cb.classList.contains('group-check-box')) return;
+  const subject = cb.getAttribute('data-subject') || '';
+  if (!subject) return;
+
+  let targets = getTextareaTargets();
+  const lowerSubj = subject.toLowerCase();
+
+  if (cb.checked) {
+    if (!targets.some((t) => t.toLowerCase() === lowerSubj)) {
+      targets.push(subject);
+    }
+  } else {
+    targets = targets.filter((t) => !lowerSubj.includes(t.toLowerCase()) && t.toLowerCase() !== lowerSubj);
+  }
+
+  targetGroupNamesInput.value = targets.join('\n');
+});
+
+targetGroupNamesInput.addEventListener('input', renderTargetGroupChecklist);
+
 async function loadConfigForm() {
   try {
     const { config } = await apiFetch('api/config');
-    document.getElementById('targetGroupNames').value = (config.targetGroupNames || []).join('\n');
+    targetGroupNamesInput.value = (config.targetGroupNames || []).join('\n');
+    renderTargetGroupChecklist();
     document.getElementById('kataKunci').value = (config.kataKunci || []).join(', ');
     document.getElementById('cooldownDetik').value = config.cooldownDetik ?? 15;
     document.getElementById('balasGambarTanpaCaption').checked = Boolean(config.balasGambarTanpaCaption);

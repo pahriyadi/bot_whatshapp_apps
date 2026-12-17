@@ -214,6 +214,42 @@ body {
 
 .group-row:last-child { border-bottom: none; }
 
+.group-picker {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.group-picker-list {
+  margin-top: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.group-check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.group-check-item:last-child { border-bottom: none; }
+.group-check-item:hover { background: #f8fafc; }
+.group-check-item input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
 .form-group {
   margin-bottom: 14px;
 }
