@@ -180,7 +180,7 @@ function saveContactsToDisk() {
 function upsertContacts(contacts = []) {
   let changed = false;
   for (const c of contacts) {
-    const candidate = c?.phoneNumber || c?.id || c?.jid || '';
+    const candidate = c?.phoneNumber || c?.pnJid || c?.id || c?.jid || '';
     const jid = candidate.endsWith('@s.whatsapp.net')
       ? candidate
       : String(c?.id || '').endsWith('@s.whatsapp.net')
@@ -189,7 +189,7 @@ function upsertContacts(contacts = []) {
     if (!jid) continue;
     const number = jid.split('@')[0].split(':')[0];
     const existing = contactsCache.get(jid) || {};
-    const name = c.name || c.notify || c.verifiedName || existing.name || '';
+    const name = c.name || c.notify || c.verifiedName || c.username || existing.name || '';
     if (existing.name !== name || !existing.jid) {
       contactsCache.set(jid, { jid, number, name });
       changed = true;
@@ -724,14 +724,18 @@ async function syncContactsFromWhatsApp() {
     throw new Error('Bot belum terhubung ke WhatsApp.');
   }
 
-  // 1. Tarik ulang App State (kontak tersimpan dari HP) bila didukung
+  // 1. Reset versi sync regular_high & regular_low agar WhatsApp mengirim ulang snapshot nama kontak HP
   try {
-    const { ALL_WA_PATCH_NAMES } = await getBaileys();
+    if (activeSock.authState?.keys?.set) {
+      await activeSock.authState.keys.set({
+        'app-state-sync-version': {
+          regular_high: null,
+          regular_low: null
+        }
+      });
+    }
     if (typeof activeSock.resyncAppState === 'function') {
-      const patches = Array.isArray(ALL_WA_PATCH_NAMES)
-        ? ALL_WA_PATCH_NAMES
-        : ['critical_unblock_low', 'regular_high', 'regular_low'];
-      await activeSock.resyncAppState(patches, false);
+      await activeSock.resyncAppState(['regular_high', 'regular_low'], true);
     }
   } catch (err) {
     addLog('warn', `Resync AppState kontak dilewati: ${err.message}`);
