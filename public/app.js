@@ -1,0 +1,248 @@
+const statusBadge = document.getElementById('statusBadge');
+const qrBox = document.getElementById('qrBox');
+const waAccount = document.getElementById('waAccount');
+const repliesCount = document.getElementById('repliesCount');
+const uptimeText = document.getElementById('uptimeText');
+const groupCount = document.getElementById('groupCount');
+const groupList = document.getElementById('groupList');
+const logBox = document.getElementById('logBox');
+
+const configForm = document.getElementById('configForm');
+const configAlert = document.getElementById('configAlert');
+const saveConfigBtn = document.getElementById('saveConfigBtn');
+const reconnectBtn = document.getElementById('reconnectBtn');
+const resetBtn = document.getElementById('resetBtn');
+const logoutBtn = document.getElementById('logoutBtn');
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatUptime(sec) {
+  const s = Number(sec) || 0;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `Uptime ${h}j ${m}m`;
+  if (m > 0) return `Uptime ${m}m ${rem}d`;
+  return `Uptime ${rem}d`;
+}
+
+async function apiFetch(url, options = {}) {
+  const res = await fetch(url, options);
+  if (res.status === 401) {
+    window.location.href = '/login.html';
+    throw new Error('Unauthorized');
+  }
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'Terjadi kesalahan pada server.');
+  }
+  return data;
+}
+
+function renderStatus(data) {
+  const map = {
+    connected: { text: 'Terhubung', cls: 'badge badge-success' },
+    qr: { text: 'Menunggu Scan QR', cls: 'badge badge-warn' },
+    starting: { text: 'Memulai...', cls: 'badge badge-info' },
+    disconnected: { text: 'Terputus (Reconnect)', cls: 'badge badge-warn' },
+    logged_out: { text: 'Logged Out', cls: 'badge badge-danger' }
+  };
+  const info = map[data.status] || { text: data.status, cls: 'badge badge-info' };
+  statusBadge.textContent = info.text;
+  statusBadge.className = info.cls;
+
+  uptimeText.textContent = formatUptime(data.uptimeSeconds);
+  repliesCount.textContent = String(data.stats?.repliesSent ?? 0);
+
+  if (data.phoneNumber) {
+    waAccount.textContent = `${data.userName || 'WhatsApp'} (${data.phoneNumber})`;
+  } else {
+    waAccount.textContent = '-';
+  }
+
+  if (data.status === 'qr' && data.qrDataUrl) {
+    qrBox.innerHTML = `
+      <img src="${data.qrDataUrl}" alt="QR Code WhatsApp" />
+      <p style="margin: 12px 0 4px; font-weight: 600;">Scan QR Code ini di WhatsApp HP</p>
+      <p class="brand-sub">Buka WhatsApp &rarr; Titik 3 &rarr; Perangkat Tertaut &rarr; Tautkan Perangkat</p>
+    `;
+  } else if (data.status === 'connected') {
+    qrBox.innerHTML = `
+      <span class="badge badge-success" style="font-size: 0.92rem; padding: 8px 14px;">WhatsApp Aktif &amp; Memantau Grup</span>
+      <p class="brand-sub" style="margin-top: 10px;">Bot siap membalas otomatis di grup target.</p>
+    `;
+  } else if (data.status === 'logged_out') {
+    qrBox.innerHTML = `
+      <span class="badge badge-danger" style="font-size: 0.9rem; padding: 8px 14px;">Sesi Keluar</span>
+      <p class="brand-sub" style="margin-top: 10px;">Klik tombol <strong>Reset Sesi QR</strong> di atas untuk memunculkan QR Code baru.</p>
+    `;
+  } else {
+    qrBox.innerHTML = `<p class="brand-sub">Menghubungkan ke server WhatsApp...</p>`;
+  }
+
+  const groups = Array.isArray(data.groups) ? data.groups : [];
+  groupCount.textContent = `${groups.length} grup`;
+  if (groups.length === 0) {
+    groupList.innerHTML = `<div class="group-row"><span class="brand-sub">Belum ada grup terdeteksi.</span></div>`;
+  } else {
+    groupList.innerHTML = groups
+      .map(
+        (g) => `
+        <div class="group-row">
+          <span>${escapeHtml(g.subject || '(Tanpa Nama)')}</span>
+          ${
+            g.isTarget
+              ? '<span class="badge badge-success">TARGET AKTIF</span>'
+              : '<span class="brand-sub">Bukan target</span>'
+          }
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  const logs = Array.isArray(data.logs) ? data.logs : [];
+  if (logs.length === 0) {
+    logBox.innerHTML = `<div class="log-line">Belum ada aktivitas.</div>`;
+  } else {
+    logBox.innerHTML = logs
+      .map(
+        (l) => `
+        <div class="log-line log-${escapeHtml(l.level || 'info')}">
+          <span class="log-time">[${escapeHtml(l.time)}]</span>${escapeHtml(l.message)}
+        </div>
+      `
+      )
+      .join('');
+  }
+}
+
+async function fetchStatus() {
+  try {
+    const data = await apiFetch('/api/status');
+    renderStatus(data);
+  } catch (err) {
+    if (err.message !== 'Unauthorized') {
+      console.error(err);
+    }
+  }
+}
+
+async function loadConfigForm() {
+  try {
+    const { config } = await apiFetch('/api/config');
+    document.getElementById('targetGroupNames').value = (config.targetGroupNames || []).join('\n');
+    document.getElementById('kataKunci').value = (config.kataKunci || []).join(', ');
+    document.getElementById('cooldownDetik').value = config.cooldownDetik ?? 15;
+    document.getElementById('balasGambarTanpaCaption').checked = Boolean(config.balasGambarTanpaCaption);
+    document.getElementById('balasTeksDenganKataKunci').checked = Boolean(config.balasTeksDenganKataKunci);
+    document.getElementById('pesanBalasan').value = config.pesanBalasan || '';
+
+    const pwdWrap = document.getElementById('passwordFieldWrap');
+    const pwdHint = document.getElementById('passwordHint');
+    if (config.usingEnvPassword) {
+      document.getElementById('newAdminPassword').disabled = true;
+      pwdHint.textContent = 'Password diatur melalui Environment Variable (ADMIN_PASSWORD) di server.';
+    } else {
+      pwdHint.textContent = 'Password disimpan di config.json (minimal 4 karakter).';
+    }
+    if (!pwdWrap) return;
+  } catch (err) {
+    showAlert(err.message, true);
+  }
+}
+
+function showAlert(message, isError = false) {
+  configAlert.textContent = message;
+  configAlert.className = `alert show ${isError ? 'alert-error' : 'alert-success'}`;
+}
+
+configForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  configAlert.className = 'alert';
+  saveConfigBtn.disabled = true;
+  saveConfigBtn.textContent = 'Menyimpan...';
+
+  try {
+    const targetGroupNames = document
+      .getElementById('targetGroupNames')
+      .value.split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const kataKunci = document
+      .getElementById('kataKunci')
+      .value.split(/[,\r\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const payload = {
+      targetGroupNames,
+      kataKunci,
+      cooldownDetik: Number(document.getElementById('cooldownDetik').value) || 15,
+      balasGambarTanpaCaption: document.getElementById('balasGambarTanpaCaption').checked,
+      balasTeksDenganKataKunci: document.getElementById('balasTeksDenganKataKunci').checked,
+      pesanBalasan: document.getElementById('pesanBalasan').value,
+      newAdminPassword: document.getElementById('newAdminPassword').value
+    };
+
+    const res = await apiFetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    document.getElementById('newAdminPassword').value = '';
+    showAlert(res.message || 'Pengaturan berhasil disimpan.', false);
+    fetchStatus();
+  } catch (err) {
+    showAlert(err.message, true);
+  } finally {
+    saveConfigBtn.disabled = false;
+    saveConfigBtn.textContent = 'Simpan Pengaturan';
+  }
+});
+
+reconnectBtn.addEventListener('click', async () => {
+  reconnectBtn.disabled = true;
+  try {
+    await apiFetch('/api/bot/reconnect', { method: 'POST' });
+    fetchStatus();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    reconnectBtn.disabled = false;
+  }
+});
+
+resetBtn.addEventListener('click', async () => {
+  if (!confirm('Reset sesi WhatsApp? Anda perlu scan QR Code ulang di browser.')) return;
+  resetBtn.disabled = true;
+  try {
+    await apiFetch('/api/bot/reset-session', { method: 'POST' });
+    fetchStatus();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    resetBtn.disabled = false;
+  }
+});
+
+logoutBtn.addEventListener('click', async () => {
+  try {
+    await fetch('/api/logout', { method: 'POST' });
+  } finally {
+    window.location.href = '/login.html';
+  }
+});
+
+loadConfigForm();
+fetchStatus();
+setInterval(fetchStatus, 3000);

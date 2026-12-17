@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard - Bot WA BAZNAS</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div>
+        <h1 class="brand-title">Bot WA BAZNAS</h1>
+        <p class="brand-sub">Auto-balas bukti transfer Zakat / Infak / Sedekah</p>
+      </div>
+    </div>
+    <div class="actions">
+      <span id="statusBadge" class="badge badge-info">Memuat...</span>
+      <button type="button" class="btn" id="reconnectBtn">Sambung Ulang</button>
+      <button type="button" class="btn btn-danger" id="resetBtn">Reset Sesi QR</button>
+      <button type="button" class="btn" id="logoutBtn">Keluar</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card col-5">
+      <h2>
+        Koneksi WhatsApp
+        <span id="uptimeText" class="brand-sub"></span>
+      </h2>
+
+      <div id="qrBox" class="qr-box">
+        <p class="brand-sub">Memeriksa status koneksi bot...</p>
+      </div>
+
+      <div class="info-grid">
+        <div class="stat-item">
+          <div class="stat-label">Akun Terhubung</div>
+          <div class="stat-value" id="waAccount">-</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Balasan Terkirim</div>
+          <div class="stat-value" id="repliesCount">0</div>
+        </div>
+      </div>
+
+      <h2 style="margin-top: 20px; margin-bottom: 6px; font-size: 0.96rem;">
+        Grup Terdeteksi
+        <span class="brand-sub" id="groupCount">0 grup</span>
+      </h2>
+      <div class="group-list" id="groupList">
+        <div class="group-row"><span class="brand-sub">Belum ada data grup.</span></div>
+      </div>
+    </section>
+
+    <section class="card col-7">
+      <h2>Pengaturan Bot (config.json)</h2>
+
+      <div id="configAlert" class="alert"></div>
+
+      <form id="configForm">
+        <div class="form-group">
+          <label for="targetGroupNames">Nama Grup Target (1 nama per baris)</label>
+          <textarea id="targetGroupNames" rows="3" placeholder="BIDANG P3IMAS BAZNAS SUMBAWA"></textarea>
+          <div class="form-hint">Bot akan membalas di grup yang namanya mengandung teks di atas (tidak sensitif huruf besar/kecil).</div>
+        </div>
+
+        <div class="form-group">
+          <label for="kataKunci">Kata Kunci Transfer (pisahkan dengan koma)</label>
+          <textarea id="kataKunci" rows="2" placeholder="transfer, tf, bukti, zakat, infak, sedekah"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="cooldownDetik">Cooldown per Pengirim (detik)</label>
+          <input type="number" id="cooldownDetik" min="1" max="3600" value="15" />
+        </div>
+
+        <div class="checkbox-row">
+          <input type="checkbox" id="balasGambarTanpaCaption" />
+          <label for="balasGambarTanpaCaption">Balas gambar/dokumen meskipun tanpa caption</label>
+        </div>
+
+        <div class="checkbox-row" style="margin-bottom: 14px;">
+          <input type="checkbox" id="balasTeksDenganKataKunci" />
+          <label for="balasTeksDenganKataKunci">Balas pesan teks biasa yang mengandung kata kunci</label>
+        </div>
+
+        <div class="form-group">
+          <label for="pesanBalasan">Pesan Balasan Otomatis</label>
+          <textarea id="pesanBalasan" rows="6"></textarea>
+        </div>
+
+        <div class="form-group" id="passwordFieldWrap">
+          <label for="newAdminPassword">Ubah Password Admin Dashboard (opsional)</label>
+          <input type="password" id="newAdminPassword" placeholder="Kosongkan jika tidak ingin mengubah password" />
+          <div class="form-hint" id="passwordHint"></div>
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="saveConfigBtn">Simpan Pengaturan</button>
+      </form>
+    </section>
+
+    <section class="card col-12">
+      <h2>
+        Log Aktivitas Bot
+        <span class="brand-sub">Auto-refresh setiap 3 detik</span>
+      </h2>
+      <div class="log-box" id="logBox">
+        <div class="log-line">Memuat log...</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

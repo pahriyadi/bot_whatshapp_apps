@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login Admin - Bot WA BAZNAS</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="login-wrap">
+    <div class="card login-card">
+      <h2>Bot WA BAZNAS</h2>
+      <p class="brand-sub" style="margin-bottom: 16px;">Masuk untuk mengelola koneksi WhatsApp dan pengaturan auto-balas.</p>
+
+      <div id="loginAlert" class="alert alert-error"></div>
+
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="password">Password Admin</label>
+          <input type="password" id="password" name="password" placeholder="Masukkan password..." required autofocus />
+          <div class="form-hint">Default awal: <code>baznas123</code> (segera ubah di dashboard setelah masuk).</div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%;" id="loginBtn">Masuk Dashboard</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('loginForm');
+    const alertBox = document.getElementById('loginAlert');
+    const btn = document.getElementById('loginBtn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      alertBox.classList.remove('show');
+      btn.disabled = true;
+      btn.textContent = 'Memeriksa...';
+
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: document.getElementById('password').value })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || 'Login gagal.');
+        }
+        window.location.href = '/';
+      } catch (err) {
+        alertBox.textContent = err.message;
+        alertBox.classList.add('show');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Masuk Dashboard';
+      }
+    });
+  </script>
+</body>
+</html>
