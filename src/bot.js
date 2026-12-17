@@ -201,7 +201,7 @@ function getContactsList() {
 function normalizeWhatsAppTarget(raw) {
   const val = String(raw || '').trim();
   if (!val) return null;
-  if (val.endsWith('@g.us') || val.endsWith('@s.whatsapp.net')) return val;
+  if (val.endsWith('@g.us') || val.endsWith('@s.whatsapp.net') || val.endsWith('@lid')) return val;
   let digits = val.replace(/\D/g, '');
   if (!digits) return null;
   if (digits.startsWith('0')) {
@@ -577,11 +577,21 @@ async function sendBulkMessages(targets, text) {
 
   let sent = 0;
   let failed = 0;
+  const errors = [];
   const delayMs = uniqueJids.length > 1 ? 1500 : 0;
 
   for (let i = 0; i < uniqueJids.length; i++) {
-    const jid = uniqueJids[i];
+    let jid = uniqueJids[i];
     try {
+      if (jid.endsWith('@s.whatsapp.net')) {
+        const numOnly = jid.split('@')[0];
+        const [waCheck] = await activeSock.onWhatsApp(numOnly);
+        if (!waCheck || !waCheck.exists) {
+          throw new Error(`Nomor ${numOnly} tidak terdaftar di WhatsApp.`);
+        }
+        jid = waCheck.jid || jid;
+      }
+
       const contact = contactsCache.get(jid);
       const targetName = jid.endsWith('@g.us')
         ? groupNameCache.get(jid) || jid
@@ -595,7 +605,9 @@ async function sendBulkMessages(targets, text) {
       sent += 1;
     } catch (err) {
       failed += 1;
-      addLog('error', `Gagal kirim ke ${jid.split('@')[0]}: ${err.message}`);
+      const errMsg = `${jid.split('@')[0]}: ${err.message}`;
+      errors.push(errMsg);
+      addLog('error', `Gagal kirim ke ${errMsg}`);
     }
     if (delayMs > 0 && i < uniqueJids.length - 1) {
       await new Promise((r) => setTimeout(r, delayMs));
@@ -603,7 +615,7 @@ async function sendBulkMessages(targets, text) {
   }
 
   addLog('success', `Kirim pesan massal selesai: ${sent} terkirim, ${failed} gagal.`);
-  return { sent, failed, total: uniqueJids.length };
+  return { sent, failed, total: uniqueJids.length, errors };
 }
 
 async function reconnectBot() {

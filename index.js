@@ -646,10 +646,11 @@ router.post('/api/bot/send-message', requireAuth, async (req, res) => {
     const { jid, targets, text } = req.body || {};
     if (Array.isArray(targets)) {
       const result = await sendBulkMessages(targets, text);
+      const detail = result.errors && result.errors.length > 0 ? ` (${result.errors[0]})` : '';
       return res.json({
         ok: true,
         result,
-        message: `Selesai: ${result.sent} pesan terkirim, ${result.failed} gagal.`
+        message: `Selesai: ${result.sent} pesan terkirim, ${result.failed} gagal.${detail}`
       });
     }
     await sendManualMessage(jid, text);
