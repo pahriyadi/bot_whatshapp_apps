@@ -287,21 +287,62 @@
           </section>
         </div>
 
-        <!-- TAB 5: KIRIM PESAN MANUAL -->
+        <!-- TAB 5: KIRIM PESAN MANUAL (GRUP & PERSONAL) -->
         <div class="tab-panel" id="tab-broadcast">
           <section class="card col-12" id="broadcastSection">
-            <h2>Kirim Pengumuman / Test ke Grup</h2>
+            <h2>
+              Kirim Pengumuman / Pesan Massal (Grup &amp; Personal)
+              <span class="badge badge-info" id="broadcastCountBadge">0 tujuan dipilih</span>
+            </h2>
             <div id="broadcastAlert" class="alert"></div>
             <form id="broadcastForm">
-              <div class="form-group">
-                <label for="broadcastGroupSelect">Pilih Grup Tujuan</label>
-                <select id="broadcastGroupSelect" required>
-                  <option value="">-- Pilih grup --</option>
-                </select>
+              <div class="inline-grid" style="margin-bottom: 14px;">
+                <div>
+                  <label>Pilih Grup Tujuan (bisa lebih dari 1)</label>
+                  <div class="group-picker" style="margin-top: 5px;">
+                    <input type="text" id="broadcastGroupSearch" placeholder="Cari grup..." autocomplete="off" />
+                    <div class="group-picker-list" id="broadcastGroupChecklist">
+                      <div class="group-row"><span class="brand-sub">Belum ada grup terdeteksi.</span></div>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <label style="display: flex; justify-content: space-between; align-items: center;">
+                    <span>Pilih Kontak HP Tersinkron</span>
+                    <button type="button" class="btn" id="refreshContactsBtn" style="padding: 3px 8px; font-size: 0.78rem;">Muat Ulang Kontak</button>
+                  </label>
+                  <div class="group-picker" style="margin-top: 5px;">
+                    <input type="text" id="broadcastContactSearch" placeholder="Cari nama atau nomor HP..." autocomplete="off" />
+                    <div class="group-picker-list" id="broadcastContactChecklist">
+                      <div class="group-row"><span class="brand-sub">Memuat kontak...</span></div>
+                    </div>
+                  </div>
+                </div>
               </div>
+
+              <div class="feature-box" style="margin-bottom: 14px;">
+                <div class="feature-box-head">
+                  <strong style="font-size: 0.88rem;">Tambah Kontak ke Daftar (Opsional)</strong>
+                </div>
+                <div class="inline-grid" style="margin-top: 8px;">
+                  <input type="text" id="newContactName" placeholder="Nama kontak (misal: Pak Ahmad)" />
+                  <div style="display: flex; gap: 8px;">
+                    <input type="text" id="newContactNumber" placeholder="No. WA (misal: 081234567890)" />
+                    <button type="button" class="btn" id="addContactBtn">Simpan</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="broadcastManualNumbers">Atau Masukkan Banyak Nomor HP Manual (1 per baris / pisah koma)</label>
+                <textarea id="broadcastManualNumbers" rows="3" placeholder="081234567890&#10;6285212345678"></textarea>
+                <div class="form-hint">Format otomatis dikenali (<code>08...</code> atau <code>628...</code>). Pengiriman massal diberi jeda aman 1,5 detik per pesan.</div>
+              </div>
+
               <div class="form-group">
                 <label for="broadcastText">Isi Pesan</label>
-                <textarea id="broadcastText" rows="5" placeholder="Assalamu'alaikum, pengumuman untuk grup..." required></textarea>
+                <textarea id="broadcastText" rows="5" placeholder="Assalamu'alaikum {nama}, berikut informasi dari BAZNAS..." required></textarea>
+                <div class="form-hint">Bisa gunakan <code>{nama}</code> untuk menyapa nama kontak/grup secara otomatis.</div>
               </div>
               <button type="submit" class="btn btn-primary" id="broadcastBtn">Kirim Pesan Sekarang</button>
             </form>

@@ -26,7 +26,16 @@ const targetGroupNamesInput = document.getElementById('targetGroupNames');
 
 const broadcastSection = document.getElementById('broadcastSection');
 const broadcastForm = document.getElementById('broadcastForm');
-const broadcastGroupSelect = document.getElementById('broadcastGroupSelect');
+const broadcastGroupSearch = document.getElementById('broadcastGroupSearch');
+const broadcastGroupChecklist = document.getElementById('broadcastGroupChecklist');
+const broadcastContactSearch = document.getElementById('broadcastContactSearch');
+const broadcastContactChecklist = document.getElementById('broadcastContactChecklist');
+const broadcastManualNumbers = document.getElementById('broadcastManualNumbers');
+const broadcastCountBadge = document.getElementById('broadcastCountBadge');
+const refreshContactsBtn = document.getElementById('refreshContactsBtn');
+const newContactName = document.getElementById('newContactName');
+const newContactNumber = document.getElementById('newContactNumber');
+const addContactBtn = document.getElementById('addContactBtn');
 const broadcastText = document.getElementById('broadcastText');
 const broadcastAlert = document.getElementById('broadcastAlert');
 const broadcastBtn = document.getElementById('broadcastBtn');
@@ -42,6 +51,8 @@ const groupTemplatesList = document.getElementById('groupTemplatesList');
 let latestGroups = [];
 let lastGroupsSignature = '';
 let latestHistory = [];
+let latestContacts = [];
+const selectedBroadcastJids = new Set();
 
 const configForm = document.getElementById('configForm');
 const configAlert = document.getElementById('configAlert');
@@ -203,15 +214,116 @@ function renderStatus(data) {
   }
 }
 
-function renderBroadcastGroupOptions() {
-  const prevVal = broadcastGroupSelect.value;
-  const opts = ['<option value="">-- Pilih grup --</option>'];
-  for (const g of latestGroups) {
-    opts.push(`<option value="${escapeHtml(g.jid)}">${escapeHtml(g.subject || g.jid)}</option>`);
-  }
-  broadcastGroupSelect.innerHTML = opts.join('');
-  if (prevVal) broadcastGroupSelect.value = prevVal;
+function updateBroadcastCount() {
+  const manualList = (broadcastManualNumbers.value || '')
+    .split(/[,\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const total = selectedBroadcastJids.size + manualList.length;
+  broadcastCountBadge.textContent = `${total} tujuan dipilih`;
 }
+
+function renderBroadcastGroupOptions() {
+  const q = (broadcastGroupSearch.value || '').trim().toLowerCase();
+  if (latestGroups.length === 0) {
+    broadcastGroupChecklist.innerHTML = `<div class="group-row"><span class="brand-sub">Belum ada grup terdeteksi.</span></div>`;
+    return;
+  }
+  const filtered = latestGroups.filter((g) => String(g.subject || '').toLowerCase().includes(q));
+  if (filtered.length === 0) {
+    broadcastGroupChecklist.innerHTML = `<div class="group-row"><span class="brand-sub">Tidak ada grup yang cocok.</span></div>`;
+    return;
+  }
+  broadcastGroupChecklist.innerHTML = filtered
+    .map((g) => {
+      const checked = selectedBroadcastJids.has(g.jid) ? 'checked' : '';
+      return `
+        <label class="group-check-item">
+          <input type="checkbox" class="bc-target-cb" value="${escapeHtml(g.jid)}" ${checked} />
+          <span>${escapeHtml(g.subject || g.jid)}</span>
+        </label>
+      `;
+    })
+    .join('');
+}
+
+function renderBroadcastContacts() {
+  const q = (broadcastContactSearch.value || '').trim().toLowerCase();
+  if (latestContacts.length === 0) {
+    broadcastContactChecklist.innerHTML = `<div class="group-row"><span class="brand-sub">Belum ada kontak tersinkron. Hubungkan WA atau tambah kontak di bawah.</span></div>`;
+    return;
+  }
+  const filtered = latestContacts.filter(
+    (c) =>
+      String(c.name || '').toLowerCase().includes(q) ||
+      String(c.number || '').toLowerCase().includes(q)
+  );
+  if (filtered.length === 0) {
+    broadcastContactChecklist.innerHTML = `<div class="group-row"><span class="brand-sub">Kontak tidak ditemukan.</span></div>`;
+    return;
+  }
+  broadcastContactChecklist.innerHTML = filtered
+    .slice(0, 200)
+    .map((c) => {
+      const checked = selectedBroadcastJids.has(c.jid) ? 'checked' : '';
+      const label = c.name ? `${escapeHtml(c.name)} (${escapeHtml(c.number)})` : escapeHtml(c.number);
+      return `
+        <label class="group-check-item">
+          <input type="checkbox" class="bc-target-cb" value="${escapeHtml(c.jid)}" ${checked} />
+          <span>${label}</span>
+        </label>
+      `;
+    })
+    .join('');
+}
+
+async function fetchContacts() {
+  try {
+    const data = await apiFetch('api/contacts');
+    latestContacts = Array.isArray(data.items) ? data.items : [];
+    renderBroadcastContacts();
+  } catch {
+    // ignore
+  }
+}
+
+broadcastGroupSearch.addEventListener('input', renderBroadcastGroupOptions);
+broadcastContactSearch.addEventListener('input', renderBroadcastContacts);
+broadcastManualNumbers.addEventListener('input', updateBroadcastCount);
+
+[broadcastGroupChecklist, broadcastContactChecklist].forEach((container) => {
+  container.addEventListener('change', (e) => {
+    const cb = e.target;
+    if (!cb.classList.contains('bc-target-cb')) return;
+    if (cb.checked) selectedBroadcastJids.add(cb.value);
+    else selectedBroadcastJids.delete(cb.value);
+    updateBroadcastCount();
+  });
+});
+
+refreshContactsBtn.addEventListener('click', fetchContacts);
+
+addContactBtn.addEventListener('click', async () => {
+  const name = newContactName.value.trim();
+  const number = newContactNumber.value.trim();
+  if (!number) return;
+  addContactBtn.disabled = true;
+  try {
+    const res = await apiFetch('api/contacts/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, number })
+    });
+    newContactName.value = '';
+    newContactNumber.value = '';
+    latestContacts = Array.isArray(res.items) ? res.items : [];
+    renderBroadcastContacts();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    addContactBtn.disabled = false;
+  }
+});
 
 function renderHistoryTable() {
   const q = (historySearchInput.value || '').trim().toLowerCase();
@@ -524,14 +636,25 @@ pauseToggleBtn.addEventListener('click', async () => {
 broadcastForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   broadcastAlert.className = 'alert';
+  const manualList = (broadcastManualNumbers.value || '')
+    .split(/[,\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const targets = [...selectedBroadcastJids, ...manualList];
+  if (targets.length === 0) {
+    broadcastAlert.textContent = 'Pilih minimal 1 grup, kontak, atau masukkan nomor HP.';
+    broadcastAlert.className = 'alert show alert-error';
+    return;
+  }
+
   broadcastBtn.disabled = true;
-  broadcastBtn.textContent = 'Mengirim...';
+  broadcastBtn.textContent = `Mengirim (${targets.length} tujuan)...`;
   try {
     const res = await apiFetch('api/bot/send-message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        jid: broadcastGroupSelect.value,
+        targets,
         text: broadcastText.value
       })
     });
@@ -596,4 +719,5 @@ logoutBtn.addEventListener('click', async () => {
 
 loadConfigForm();
 fetchStatus();
+fetchContacts();
 setInterval(fetchStatus, 3000);

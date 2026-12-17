@@ -8,6 +8,10 @@ const {
   reconnectBot,
   resetSession,
   sendManualMessage,
+  sendBulkMessages,
+  getContactsList,
+  upsertContacts,
+  normalizeWhatsAppTarget,
   loadConfig,
   saveConfig,
   loadHistory,
@@ -510,15 +514,40 @@ router.post('/api/bot/toggle-pause', requireAuth, (req, res) => {
   });
 });
 
+router.get('/api/contacts', requireAuth, (req, res) => {
+  res.json({
+    ok: true,
+    items: getContactsList()
+  });
+});
+
+router.post('/api/contacts/add', requireAuth, (req, res) => {
+  const { name, number } = req.body || {};
+  const jid = normalizeWhatsAppTarget(number);
+  if (!jid || !jid.endsWith('@s.whatsapp.net')) {
+    return res.status(400).json({ ok: false, error: 'Nomor WhatsApp tidak valid.' });
+  }
+  upsertContacts([{ id: jid, name: String(name || '').trim() }]);
+  return res.json({ ok: true, message: 'Kontak berhasil disimpan.', items: getContactsList() });
+});
+
 router.post('/api/bot/send-message', requireAuth, async (req, res) => {
   try {
     const cfg = loadConfig();
     if (!cfg.enableManualBroadcast) {
       return res.status(403).json({ ok: false, error: 'Fitur kirim pesan manual sedang dinonaktifkan di pengaturan.' });
     }
-    const { jid, text } = req.body || {};
+    const { jid, targets, text } = req.body || {};
+    if (Array.isArray(targets)) {
+      const result = await sendBulkMessages(targets, text);
+      return res.json({
+        ok: true,
+        result,
+        message: `Selesai: ${result.sent} pesan terkirim, ${result.failed} gagal.`
+      });
+    }
     await sendManualMessage(jid, text);
-    return res.json({ ok: true, message: 'Pesan berhasil dikirim ke grup.' });
+    return res.json({ ok: true, message: 'Pesan berhasil dikirim.' });
   } catch (err) {
     return res.status(400).json({ ok: false, error: err.message });
   }

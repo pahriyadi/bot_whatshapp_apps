@@ -14,11 +14,13 @@ const CONFIG_PATH = path.join(ROOT_DIR, 'config.json');
 const AUTH_DIR = path.join(ROOT_DIR, 'auth_info');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const HISTORY_PATH = path.join(DATA_DIR, 'history.json');
+const CONTACTS_PATH = path.join(DATA_DIR, 'contacts.json');
 
 const MAX_LOGS = 100;
 const MAX_HISTORY = 1000;
 const lastReplyPerSender = new Map();
 const groupNameCache = new Map();
+const contactsCache = new Map();
 const startTimeSec = Math.floor(Date.now() / 1000);
 
 let activeSock = null;
@@ -144,6 +146,74 @@ function clearHistory() {
     addLog('error', `Gagal menghapus riwayat: ${err.message}`);
   }
 }
+
+function loadSavedContacts() {
+  try {
+    if (!fs.existsSync(CONTACTS_PATH)) return;
+    const list = JSON.parse(fs.readFileSync(CONTACTS_PATH, 'utf8'));
+    if (Array.isArray(list)) {
+      for (const c of list) {
+        if (c && c.jid) contactsCache.set(c.jid, c);
+      }
+    }
+  } catch {
+    // ignore corrupt contacts file
+  }
+}
+
+function saveContactsToDisk() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const list = Array.from(contactsCache.values()).sort((a, b) =>
+      String(a.name || a.number).localeCompare(String(b.name || b.number))
+    );
+    fs.writeFileSync(CONTACTS_PATH, JSON.stringify(list, null, 2), 'utf8');
+  } catch {
+    // ignore write error
+  }
+}
+
+function upsertContacts(contacts = []) {
+  let changed = false;
+  for (const c of contacts) {
+    const jid = c?.id || c?.jid || '';
+    if (!jid || !jid.endsWith('@s.whatsapp.net')) continue;
+    const number = jid.split('@')[0].split(':')[0];
+    const existing = contactsCache.get(jid) || {};
+    const name = c.name || c.notify || c.verifiedName || existing.name || '';
+    if (existing.name !== name || !existing.jid) {
+      contactsCache.set(jid, { jid, number, name });
+      changed = true;
+    }
+  }
+  if (changed) saveContactsToDisk();
+}
+
+function getContactsList() {
+  if (contactsCache.size === 0) loadSavedContacts();
+  return Array.from(contactsCache.values()).sort((a, b) =>
+    String(a.name || a.number).localeCompare(String(b.name || b.number))
+  );
+}
+
+function normalizeWhatsAppTarget(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return null;
+  if (val.endsWith('@g.us') || val.endsWith('@s.whatsapp.net')) return val;
+  let digits = val.replace(/\D/g, '');
+  if (!digits) return null;
+  if (digits.startsWith('0')) {
+    digits = '62' + digits.slice(1);
+  } else if (digits.startsWith('8')) {
+    digits = '62' + digits;
+  }
+  if (digits.length < 8) return null;
+  return `${digits}@s.whatsapp.net`;
+}
+
+loadSavedContacts();
 
 function refreshGroupTargetFlags(config) {
   const targets = Array.isArray(config.targetGroupNames) ? config.targetGroupNames : [];
@@ -277,6 +347,14 @@ async function startBot() {
     activeSock = sock;
 
     sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('contacts.upsert', (contacts) => upsertContacts(contacts));
+    sock.ev.on('contacts.update', (updates) => upsertContacts(updates));
+    sock.ev.on('messaging-history.set', ({ contacts }) => {
+      if (Array.isArray(contacts) && contacts.length > 0) {
+        upsertContacts(contacts);
+      }
+    });
 
     sock.ev.on('connection.update', async (update) => {
       if (activeSock !== sock) return;
@@ -464,14 +542,68 @@ async function sendManualMessage(jid, text) {
   if (!activeSock || botState.status !== 'connected') {
     throw new Error('Bot belum terhubung ke WhatsApp.');
   }
-  const cleanJid = String(jid || '').trim();
+  const cleanJid = normalizeWhatsAppTarget(jid);
   const cleanText = String(text || '').trim();
   if (!cleanJid || !cleanText) {
-    throw new Error('Grup tujuan dan isi pesan wajib diisi.');
+    throw new Error('Tujuan dan isi pesan wajib diisi.');
   }
   await activeSock.sendMessage(cleanJid, { text: cleanText });
-  const groupName = groupNameCache.get(cleanJid) || cleanJid;
-  addLog('success', `Pesan manual terkirim ke grup "${groupName}".`);
+  const groupName = groupNameCache.get(cleanJid) || cleanJid.split('@')[0];
+  addLog('success', `Pesan manual terkirim ke "${groupName}".`);
+}
+
+async function sendBulkMessages(targets, text) {
+  if (!activeSock || botState.status !== 'connected') {
+    throw new Error('Bot belum terhubung ke WhatsApp.');
+  }
+  const cleanText = String(text || '').trim();
+  if (!cleanText) {
+    throw new Error('Isi pesan wajib diisi.');
+  }
+
+  const uniqueJids = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(targets) ? targets : []) {
+    const jid = normalizeWhatsAppTarget(raw);
+    if (jid && !seen.has(jid)) {
+      seen.add(jid);
+      uniqueJids.push(jid);
+    }
+  }
+
+  if (uniqueJids.length === 0) {
+    throw new Error('Pilih minimal 1 grup, kontak, atau masukkan nomor HP yang valid.');
+  }
+
+  let sent = 0;
+  let failed = 0;
+  const delayMs = uniqueJids.length > 1 ? 1500 : 0;
+
+  for (let i = 0; i < uniqueJids.length; i++) {
+    const jid = uniqueJids[i];
+    try {
+      const contact = contactsCache.get(jid);
+      const targetName = jid.endsWith('@g.us')
+        ? groupNameCache.get(jid) || jid
+        : contact?.name || jid.split('@')[0];
+
+      const personalized = cleanText
+        .replace(/\{nama\}/gi, targetName)
+        .replace(/\{grup\}/gi, jid.endsWith('@g.us') ? targetName : '');
+
+      await activeSock.sendMessage(jid, { text: personalized });
+      sent += 1;
+    } catch (err) {
+      failed += 1;
+      addLog('error', `Gagal kirim ke ${jid.split('@')[0]}: ${err.message}`);
+    }
+    if (delayMs > 0 && i < uniqueJids.length - 1) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+
+  addLog('success', `Kirim pesan massal selesai: ${sent} terkirim, ${failed} gagal.`);
+  return { sent, failed, total: uniqueJids.length };
 }
 
 async function reconnectBot() {
@@ -525,6 +657,10 @@ module.exports = {
   reconnectBot,
   resetSession,
   sendManualMessage,
+  sendBulkMessages,
+  getContactsList,
+  upsertContacts,
+  normalizeWhatsAppTarget,
   loadConfig,
   saveConfig,
   loadHistory,
