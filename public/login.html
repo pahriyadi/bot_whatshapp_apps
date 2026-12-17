@@ -28,7 +28,7 @@
           </svg>
           Masuk dengan Google
         </a>
-        <div class="brand-sub" style="text-align: center; margin-top: 12px;">atau masuk dengan password admin</div>
+        <div class="brand-sub" id="orPasswordHint" style="text-align: center; margin-top: 12px;">atau masuk dengan password admin</div>
       </div>
 
       <form id="loginForm">
@@ -64,6 +64,11 @@
       .then((d) => {
         if (d.googleEnabled) {
           googleWrap.style.display = 'block';
+        }
+        if (d.passwordEnabled === false) {
+          form.style.display = 'none';
+          const orHint = document.getElementById('orPasswordHint');
+          if (orHint) orHint.style.display = 'none';
         }
       })
       .catch(() => {});

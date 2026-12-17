@@ -69,6 +69,7 @@ function withConfigDefaults(raw = {}) {
     kataKunci: Array.isArray(raw.kataKunci) ? raw.kataKunci : [],
     pesanBalasan: typeof raw.pesanBalasan === 'string' ? raw.pesanBalasan : '',
     allowedEmails: Array.isArray(raw.allowedEmails) ? raw.allowedEmails : [],
+    requireGoogleLogin: Boolean(raw.requireGoogleLogin),
     adminPassword: raw.adminPassword || undefined,
     // Fitur 1: Rekap riwayat transfer
     enableTransferHistory: raw.enableTransferHistory !== undefined ? Boolean(raw.enableTransferHistory) : true,

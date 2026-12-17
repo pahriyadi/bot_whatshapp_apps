@@ -510,6 +510,9 @@ async function loadConfigForm() {
     document.getElementById('balasTeksDenganKataKunci').checked = Boolean(config.balasTeksDenganKataKunci);
     document.getElementById('pesanBalasan').value = config.pesanBalasan || '';
     document.getElementById('allowedEmails').value = (config.allowedEmails || []).join(', ');
+    const reqGoogleEl = document.getElementById('requireGoogleLogin');
+    reqGoogleEl.checked = Boolean(config.requireGoogleLogin) || Boolean(config.usingEnvRequireGoogle);
+    if (config.usingEnvRequireGoogle) reqGoogleEl.disabled = true;
 
     document.getElementById('enableDynamicVariables').checked = config.enableDynamicVariables !== false;
     document.getElementById('enablePerGroupTemplates').checked = Boolean(config.enablePerGroupTemplates);
@@ -627,6 +630,7 @@ configForm.addEventListener('submit', async (e) => {
       smtpPass: document.getElementById('smtpPass').value,
       enableLogoutAlert: document.getElementById('enableLogoutAlert').checked,
       logoutAlertWebhookUrl: document.getElementById('logoutAlertWebhookUrl').value.trim(),
+      requireGoogleLogin: document.getElementById('requireGoogleLogin').checked,
       allowedEmails: document
         .getElementById('allowedEmails')
         .value.split(/[,\r\n]+/)

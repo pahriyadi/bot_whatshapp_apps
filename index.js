@@ -27,6 +27,12 @@ const COOKIE_NAME = 'baznas_session';
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
 
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 app.use(
   express.json({
     limit: '3mb',
@@ -364,12 +370,58 @@ router.post('/api/branding/reset', requireAuth, (req, res) => {
   }
 });
 
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 5;
+const loginAttempts = new Map();
+
+function getClientIp(req) {
+  return String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+}
+
+function checkLoginRateLimit(ip) {
+  const now = Date.now();
+  const rec = loginAttempts.get(ip);
+  if (!rec) return { blocked: false };
+  if (now > rec.resetAt) {
+    loginAttempts.delete(ip);
+    return { blocked: false };
+  }
+  if (rec.count >= LOGIN_MAX_ATTEMPTS) {
+    const mins = Math.max(1, Math.ceil((rec.resetAt - now) / 60000));
+    return { blocked: true, mins };
+  }
+  return { blocked: false };
+}
+
+function recordLoginFailure(ip) {
+  const now = Date.now();
+  const rec = loginAttempts.get(ip);
+  if (!rec || now > rec.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    rec.count += 1;
+  }
+}
+
+function isPasswordLoginAllowed() {
+  const googleCfg = getGoogleConfig();
+  const allowedEmails = getAllowedEmails();
+  const cfg = loadConfig();
+  const requireGoogle =
+    process.env.REQUIRE_GOOGLE_LOGIN === 'true' || Boolean(cfg.requireGoogleLogin);
+  if (requireGoogle && googleCfg.enabled && allowedEmails.length > 0) {
+    return false;
+  }
+  return true;
+}
+
 // Auth API & Google OAuth
 router.get('/api/auth-info', (req, res) => {
   const googleCfg = getGoogleConfig();
   res.json({
     ok: true,
-    googleEnabled: googleCfg.enabled
+    googleEnabled: googleCfg.enabled,
+    passwordEnabled: isPasswordLoginAllowed()
   });
 });
 
@@ -467,10 +519,29 @@ router.get('/auth/google/callback', async (req, res) => {
 });
 
 router.post('/api/login', (req, res) => {
+  if (!isPasswordLoginAllowed()) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Login password dinonaktifkan. Silakan masuk menggunakan Google.'
+    });
+  }
+
+  const ip = getClientIp(req);
+  const limit = checkLoginRateLimit(ip);
+  if (limit.blocked) {
+    return res.status(429).json({
+      ok: false,
+      error: `Terlalu banyak percobaan login gagal. Coba lagi dalam ${limit.mins} menit.`
+    });
+  }
+
   const password = req.body?.password || '';
   if (!safeEqual(password, getAdminPassword())) {
+    recordLoginFailure(ip);
     return res.status(401).json({ ok: false, error: 'Password salah.' });
   }
+
+  loginAttempts.delete(ip);
   setSessionCookie(req, res);
   return res.json({ ok: true });
 });
@@ -514,6 +585,8 @@ router.get('/api/config', requireAuth, (req, res) => {
       kataKunci: cfg.kataKunci,
       pesanBalasan: cfg.pesanBalasan,
       allowedEmails: cfg.allowedEmails,
+      requireGoogleLogin: cfg.requireGoogleLogin,
+      usingEnvRequireGoogle: process.env.REQUIRE_GOOGLE_LOGIN === 'true',
       enableTransferHistory: cfg.enableTransferHistory,
       enableDynamicVariables: cfg.enableDynamicVariables,
       enablePerGroupTemplates: cfg.enablePerGroupTemplates,
@@ -581,6 +654,7 @@ router.post('/api/config', requireAuth, (req, res) => {
       kataKunci,
       pesanBalasan: typeof body.pesanBalasan === 'string' ? body.pesanBalasan : current.pesanBalasan,
       allowedEmails,
+      requireGoogleLogin: body.requireGoogleLogin !== undefined ? Boolean(body.requireGoogleLogin) : current.requireGoogleLogin,
       enableTransferHistory: body.enableTransferHistory !== undefined ? Boolean(body.enableTransferHistory) : current.enableTransferHistory,
       enableDynamicVariables: body.enableDynamicVariables !== undefined ? Boolean(body.enableDynamicVariables) : current.enableDynamicVariables,
       enablePerGroupTemplates: body.enablePerGroupTemplates !== undefined ? Boolean(body.enablePerGroupTemplates) : current.enablePerGroupTemplates,
