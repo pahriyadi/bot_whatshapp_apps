@@ -1,3 +1,15 @@
+const API_BASE = window.location.pathname.startsWith('/wa_blass') ? '/wa_blass/' : '/';
+
+const sidebar = document.getElementById('sidebar');
+const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+const pageTitle = document.getElementById('pageTitle');
+const navItems = Array.from(document.querySelectorAll('.nav-item'));
+const tabPanels = Array.from(document.querySelectorAll('.tab-panel'));
+const navRiwayat = document.getElementById('navRiwayat');
+const navBroadcast = document.getElementById('navBroadcast');
+const exportCsvLink = document.getElementById('exportCsvLink');
+if (exportCsvLink) exportCsvLink.href = `${API_BASE}api/history/export`;
+
 const statusBadge = document.getElementById('statusBadge');
 const pauseBadge = document.getElementById('pauseBadge');
 const pauseToggleBtn = document.getElementById('pauseToggleBtn');
@@ -33,7 +45,7 @@ let latestHistory = [];
 
 const configForm = document.getElementById('configForm');
 const configAlert = document.getElementById('configAlert');
-const saveConfigBtn = document.getElementById('saveConfigBtn');
+const saveConfigBtns = Array.from(document.querySelectorAll('.save-config-btn'));
 const reconnectBtn = document.getElementById('reconnectBtn');
 const resetBtn = document.getElementById('resetBtn');
 const logoutBtn = document.getElementById('logoutBtn');
@@ -57,18 +69,45 @@ function formatUptime(sec) {
   return `Uptime ${rem}d`;
 }
 
-async function apiFetch(url, options = {}) {
+async function apiFetch(path, options = {}) {
+  const url = path.startsWith('/') ? path : `${API_BASE}${path}`;
   const res = await fetch(url, options);
   if (res.status === 401) {
-    window.location.href = 'login.html';
+    window.location.href = `${API_BASE}login.html`;
     throw new Error('Unauthorized');
   }
-  const data = await res.json();
+  const rawText = await res.text();
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    throw new Error('Server sedang restart atau mengembalikan halaman HTML. Silakan muat ulang halaman.');
+  }
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Terjadi kesalahan pada server.');
   }
   return data;
 }
+
+function switchTab(tabId) {
+  tabPanels.forEach((p) => p.classList.toggle('active', p.id === tabId));
+  navItems.forEach((btn) => {
+    const isActive = btn.dataset.tab === tabId;
+    btn.classList.toggle('active', isActive);
+    if (isActive) {
+      pageTitle.textContent = btn.textContent.trim();
+    }
+  });
+  sidebar.classList.remove('open');
+}
+
+navItems.forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+mobileMenuBtn.addEventListener('click', () => {
+  sidebar.classList.toggle('open');
+});
 
 function renderStatus(data) {
   const map = {
@@ -87,8 +126,8 @@ function renderStatus(data) {
   pauseToggleBtn.textContent = isPaused ? 'Aktifkan Auto-Balas' : 'Jeda Auto-Balas';
   pauseToggleBtn.className = isPaused ? 'btn btn-primary' : 'btn btn-warn';
 
-  broadcastSection.style.display = data.enableManualBroadcast === false ? 'none' : 'block';
-  historyCard.style.display = data.enableTransferHistory === false ? 'none' : 'block';
+  navBroadcast.style.display = data.enableManualBroadcast === false ? 'none' : 'flex';
+  navRiwayat.style.display = data.enableTransferHistory === false ? 'none' : 'flex';
 
   uptimeText.textContent = formatUptime(data.uptimeSeconds);
   repliesCount.textContent = String(data.stats?.repliesSent ?? 0);
@@ -395,8 +434,10 @@ function showAlert(message, isError = false) {
 configForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   configAlert.className = 'alert';
-  saveConfigBtn.disabled = true;
-  saveConfigBtn.textContent = 'Menyimpan...';
+  saveConfigBtns.forEach((b) => {
+    b.disabled = true;
+    b.textContent = 'Menyimpan...';
+  });
 
   try {
     const targetGroupNames = document
@@ -461,8 +502,10 @@ configForm.addEventListener('submit', async (e) => {
   } catch (err) {
     showAlert(err.message, true);
   } finally {
-    saveConfigBtn.disabled = false;
-    saveConfigBtn.textContent = 'Simpan Pengaturan';
+    saveConfigBtns.forEach((b) => {
+      b.disabled = false;
+      b.textContent = 'Simpan Pengaturan';
+    });
   }
 });
 
@@ -545,9 +588,9 @@ resetBtn.addEventListener('click', async () => {
 
 logoutBtn.addEventListener('click', async () => {
   try {
-    await fetch('api/logout', { method: 'POST' });
+    await fetch(`${API_BASE}api/logout`, { method: 'POST' });
   } finally {
-    window.location.href = 'login.html';
+    window.location.href = `${API_BASE}login.html`;
   }
 });
 

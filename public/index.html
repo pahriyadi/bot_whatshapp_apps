@@ -7,271 +7,309 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
         <h1 class="brand-title">Bot WA BAZNAS</h1>
-        <p class="brand-sub">Auto-balas bukti transfer Zakat / Infak / Sedekah</p>
+        <p class="brand-sub">Auto-balas bukti transfer</p>
       </div>
-    </div>
-    <div class="actions">
-      <span id="statusBadge" class="badge badge-info">Memuat...</span>
-      <span id="pauseBadge" class="badge badge-warn" style="display: none;">Dijeda</span>
-      <button type="button" class="btn btn-warn" id="pauseToggleBtn">Jeda Auto-Balas</button>
-      <button type="button" class="btn" id="reconnectBtn">Sambung Ulang</button>
-      <button type="button" class="btn btn-danger" id="resetBtn">Reset Sesi QR</button>
-      <button type="button" class="btn" id="logoutBtn">Keluar</button>
-    </div>
-  </header>
+      <button type="button" class="nav-item active" data-tab="tab-koneksi">Koneksi &amp; Status</button>
+      <button type="button" class="nav-item" data-tab="tab-pengaturan">Pengaturan Bot</button>
+      <button type="button" class="nav-item" data-tab="tab-fitur">Fitur &amp; Jadwal</button>
+      <button type="button" class="nav-item" data-tab="tab-riwayat" id="navRiwayat">Riwayat Transfer</button>
+      <button type="button" class="nav-item" data-tab="tab-broadcast" id="navBroadcast">Kirim Pesan</button>
+    </aside>
 
-  <main class="container">
-    <section class="card col-5">
-      <h2>
-        Koneksi WhatsApp
-        <span id="uptimeText" class="brand-sub"></span>
-      </h2>
-
-      <div id="qrBox" class="qr-box">
-        <p class="brand-sub">Memeriksa status koneksi bot...</p>
-      </div>
-
-      <div class="info-grid">
-        <div class="stat-item">
-          <div class="stat-label">Akun Terhubung</div>
-          <div class="stat-value" id="waAccount">-</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-label">Balasan Terkirim</div>
-          <div class="stat-value" id="repliesCount">0</div>
-        </div>
-      </div>
-
-      <h2 style="margin-top: 20px; margin-bottom: 6px; font-size: 0.96rem;">
-        Grup Terdeteksi
-        <span class="brand-sub" id="groupCount">0 grup</span>
-      </h2>
-      <div class="group-list" id="groupList">
-        <div class="group-row"><span class="brand-sub">Belum ada data grup.</span></div>
-      </div>
-
-      <div id="broadcastSection" style="margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border);">
-        <h2 style="margin-bottom: 10px; font-size: 0.96rem;">Kirim Pengumuman / Test ke Grup</h2>
-        <div id="broadcastAlert" class="alert"></div>
-        <form id="broadcastForm">
-          <div class="form-group">
-            <label for="broadcastGroupSelect">Pilih Grup Tujuan</label>
-            <select id="broadcastGroupSelect" required>
-              <option value="">-- Pilih grup --</option>
-            </select>
+    <div class="main-area">
+      <header class="topbar">
+        <div class="brand">
+          <button type="button" class="btn mobile-menu-btn" id="mobileMenuBtn">Menu</button>
+          <div>
+            <h2 style="margin: 0; font-size: 1.05rem;" id="pageTitle">Koneksi &amp; Status</h2>
           </div>
-          <div class="form-group">
-            <label for="broadcastText">Isi Pesan</label>
-            <textarea id="broadcastText" rows="3" placeholder="Assalamu'alaikum, pengumuman untuk grup..." required></textarea>
+        </div>
+        <div class="actions">
+          <span id="statusBadge" class="badge badge-info">Memuat...</span>
+          <span id="pauseBadge" class="badge badge-warn" style="display: none;">Dijeda</span>
+          <button type="button" class="btn btn-warn" id="pauseToggleBtn">Jeda Auto-Balas</button>
+          <button type="button" class="btn" id="reconnectBtn">Sambung Ulang</button>
+          <button type="button" class="btn btn-danger" id="resetBtn">Reset Sesi QR</button>
+          <button type="button" class="btn" id="logoutBtn">Keluar</button>
+        </div>
+      </header>
+
+      <main class="content-wrap">
+        <div id="configAlert" class="alert"></div>
+
+        <!-- TAB 1: KONEKSI & STATUS -->
+        <div class="tab-panel active" id="tab-koneksi">
+          <section class="card col-5">
+            <h2>
+              Koneksi WhatsApp
+              <span id="uptimeText" class="brand-sub"></span>
+            </h2>
+            <div id="qrBox" class="qr-box">
+              <p class="brand-sub">Memeriksa status koneksi bot...</p>
+            </div>
+            <div class="info-grid">
+              <div class="stat-item">
+                <div class="stat-label">Akun Terhubung</div>
+                <div class="stat-value" id="waAccount">-</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-label">Balasan Terkirim</div>
+                <div class="stat-value" id="repliesCount">0</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card col-7">
+            <h2>
+              Grup Terdeteksi
+              <span class="brand-sub" id="groupCount">0 grup</span>
+            </h2>
+            <div class="group-list" id="groupList" style="max-height: 360px;">
+              <div class="group-row"><span class="brand-sub">Belum ada data grup.</span></div>
+            </div>
+          </section>
+
+          <section class="card col-12">
+            <h2>
+              Log Aktivitas Bot
+              <span class="brand-sub">Auto-refresh setiap 3 detik</span>
+            </h2>
+            <div class="log-box" id="logBox">
+              <div class="log-line">Memuat log...</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- FORM PENGATURAN (MENCAKUP TAB 2 & TAB 3) -->
+        <form id="configForm">
+          <!-- TAB 2: PENGATURAN BOT -->
+          <div class="tab-panel" id="tab-pengaturan">
+            <section class="card col-12">
+              <h2>Pengaturan Dasar Bot (config.json)</h2>
+
+              <div class="form-group">
+                <label for="groupSearchInput">Pilih Grup Target (centang atau cari grup)</label>
+                <div class="group-picker">
+                  <input type="text" id="groupSearchInput" placeholder="Cari nama grup WhatsApp..." autocomplete="off" />
+                  <div class="group-picker-list" id="targetGroupChecklist">
+                    <div class="group-row"><span class="brand-sub">Menunggu bot terhubung untuk menampilkan daftar grup...</span></div>
+                  </div>
+                </div>
+                <label for="targetGroupNames" style="margin-top: 8px;">Daftar Nama Grup Target (1 nama per baris)</label>
+                <textarea id="targetGroupNames" rows="3" placeholder="BIDANG P3IMAS BAZNAS SUMBAWA"></textarea>
+                <div class="form-hint">Centang grup di atas atau ketik manual. Bot akan membalas di grup yang namanya mengandung teks di atas.</div>
+              </div>
+
+              <div class="form-group">
+                <label for="kataKunci">Kata Kunci Transfer (pisahkan dengan koma)</label>
+                <textarea id="kataKunci" rows="2" placeholder="transfer, tf, bukti, zakat, infak, sedekah"></textarea>
+              </div>
+
+              <div class="form-group">
+                <label for="cooldownDetik">Cooldown per Pengirim (detik)</label>
+                <input type="number" id="cooldownDetik" min="1" max="3600" value="15" />
+              </div>
+
+              <div class="checkbox-row">
+                <input type="checkbox" id="balasGambarTanpaCaption" />
+                <label for="balasGambarTanpaCaption">Balas gambar/dokumen meskipun tanpa caption</label>
+              </div>
+
+              <div class="checkbox-row" style="margin-bottom: 14px;">
+                <input type="checkbox" id="balasTeksDenganKataKunci" />
+                <label for="balasTeksDenganKataKunci">Balas pesan teks biasa yang mengandung kata kunci</label>
+              </div>
+
+              <div class="form-group">
+                <label for="pesanBalasan">Pesan Balasan Otomatis (Default)</label>
+                <textarea id="pesanBalasan" rows="5"></textarea>
+                <div class="form-hint">Variabel yang didukung (jika aktif): <code>{nama}</code> (nama pengirim) dan <code>{grup}</code> (nama grup).</div>
+              </div>
+
+              <button type="submit" class="btn btn-primary save-config-btn">Simpan Pengaturan</button>
+            </section>
           </div>
-          <button type="submit" class="btn btn-primary" id="broadcastBtn">Kirim Pesan Sekarang</button>
+
+          <!-- TAB 3: FITUR, JADWAL & KEAMANAN -->
+          <div class="tab-panel" id="tab-fitur">
+            <section class="card col-12">
+              <h2>Fitur Tambahan, Jam Operasional &amp; Keamanan</h2>
+
+              <div class="feature-box">
+                <div class="feature-box-head">
+                  <label class="checkbox-row" style="margin: 0; font-weight: 600;">
+                    <input type="checkbox" id="enableDynamicVariables" />
+                    Gunakan Variabel Dinamis (<code>{nama}</code> &amp; <code>{grup}</code>)
+                  </label>
+                </div>
+              </div>
+
+              <div class="feature-box">
+                <div class="feature-box-head">
+                  <label class="checkbox-row" style="margin: 0; font-weight: 600;">
+                    <input type="checkbox" id="enablePerGroupTemplates" />
+                    Pesan Balasan Khusus per Grup
+                  </label>
+                  <button type="button" class="btn" id="addTemplateBtn">+ Tambah Template</button>
+                </div>
+                <div class="feature-box-body" id="groupTemplatesBody">
+                  <div id="groupTemplatesList"></div>
+                  <div class="form-hint">Jika nama grup mengandung kata kunci di atas, bot memakai pesan khusus ini menggantikan pesan default.</div>
+                </div>
+              </div>
+
+              <div class="feature-box">
+                <div class="feature-box-head">
+                  <label class="checkbox-row" style="margin: 0; font-weight: 600;">
+                    <input type="checkbox" id="enableWorkingHours" />
+                    Batasi Jam Operasional (WITA)
+                  </label>
+                </div>
+                <div class="feature-box-body" id="workingHoursBody">
+                  <div class="inline-grid">
+                    <div class="form-group">
+                      <label for="workingHoursStart">Jam Mulai</label>
+                      <input type="time" id="workingHoursStart" value="08:00" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:8px;" />
+                    </div>
+                    <div class="form-group">
+                      <label for="workingHoursEnd">Jam Selesai</label>
+                      <input type="time" id="workingHoursEnd" value="16:00" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:8px;" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label>Hari Kerja Aktif</label>
+                    <div class="day-pills" id="workingDaysGroup">
+                      <label class="day-pill"><input type="checkbox" value="1" /> Sen</label>
+                      <label class="day-pill"><input type="checkbox" value="2" /> Sel</label>
+                      <label class="day-pill"><input type="checkbox" value="3" /> Rab</label>
+                      <label class="day-pill"><input type="checkbox" value="4" /> Kam</label>
+                      <label class="day-pill"><input type="checkbox" value="5" /> Jum</label>
+                      <label class="day-pill"><input type="checkbox" value="6" /> Sab</label>
+                      <label class="day-pill"><input type="checkbox" value="0" /> Min</label>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="offHoursAction">Saat Di Luar Jam Kerja</label>
+                    <select id="offHoursAction">
+                      <option value="custom_reply">Kirim pesan balasan di luar jam kerja</option>
+                      <option value="ignore">Jangan balas sama sekali (abaikan)</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label for="offHoursMessage">Pesan Di Luar Jam Kerja</label>
+                    <textarea id="offHoursMessage" rows="3"></textarea>
+                  </div>
+                </div>
+              </div>
+
+              <div class="feature-box">
+                <div class="feature-box-head">
+                  <label class="checkbox-row" style="margin: 0; font-weight: 600;">
+                    <input type="checkbox" id="enableTransferHistory" />
+                    Aktifkan Rekap Riwayat Bukti Transfer &amp; Export CSV
+                  </label>
+                </div>
+              </div>
+
+              <div class="feature-box">
+                <div class="feature-box-head">
+                  <label class="checkbox-row" style="margin: 0; font-weight: 600;">
+                    <input type="checkbox" id="enableManualBroadcast" />
+                    Aktifkan Form Kirim Pengumuman / Test ke Grup
+                  </label>
+                </div>
+              </div>
+
+              <div class="feature-box">
+                <div class="feature-box-head">
+                  <label class="checkbox-row" style="margin: 0; font-weight: 600;">
+                    <input type="checkbox" id="enableLogoutAlert" />
+                    Aktifkan Notifikasi Webhook Jika Bot Logout
+                  </label>
+                </div>
+                <div class="feature-box-body" id="logoutAlertBody">
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label for="logoutAlertWebhookUrl">Webhook URL (Telegram / Discord / Custom)</label>
+                    <input type="text" id="logoutAlertWebhookUrl" placeholder="https://..." />
+                    <div class="form-hint">Bot akan mengirim POST JSON ke URL ini jika sesi WhatsApp tiba-tiba keluar (logged out).</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="allowedEmails">Email Admin Google yang Diizinkan (pisahkan dengan koma)</label>
+                <input type="text" id="allowedEmails" placeholder="admin@baznassumbawa.id, email@gmail.com" />
+                <div class="form-hint" id="emailsHint"></div>
+              </div>
+
+              <div class="form-group" id="passwordFieldWrap">
+                <label for="newAdminPassword">Ubah Password Admin Dashboard (opsional)</label>
+                <input type="password" id="newAdminPassword" placeholder="Kosongkan jika tidak ingin mengubah password" />
+                <div class="form-hint" id="passwordHint"></div>
+              </div>
+
+              <button type="submit" class="btn btn-primary save-config-btn">Simpan Pengaturan</button>
+            </section>
+          </div>
         </form>
-      </div>
-    </section>
 
-    <section class="card col-7">
-      <h2>Pengaturan Bot (config.json)</h2>
-
-      <div id="configAlert" class="alert"></div>
-
-      <form id="configForm">
-        <div class="form-group">
-          <label for="groupSearchInput">Pilih Grup Target (centang atau cari grup)</label>
-          <div class="group-picker">
-            <input type="text" id="groupSearchInput" placeholder="Cari nama grup WhatsApp..." autocomplete="off" />
-            <div class="group-picker-list" id="targetGroupChecklist">
-              <div class="group-row"><span class="brand-sub">Menunggu bot terhubung untuk menampilkan daftar grup...</span></div>
+        <!-- TAB 4: RIWAYAT TRANSFER -->
+        <div class="tab-panel" id="tab-riwayat">
+          <section class="card col-12" id="historyCard">
+            <h2>
+              Riwayat Bukti Transfer Masuk
+              <span class="actions">
+                <input type="text" id="historySearchInput" placeholder="Cari pengirim / grup..." style="width: 210px; padding: 6px 10px;" />
+                <a href="api/history/export" id="exportCsvLink" class="btn" style="text-decoration: none;">Download CSV</a>
+                <button type="button" class="btn btn-danger" id="clearHistoryBtn">Hapus Riwayat</button>
+              </span>
+            </h2>
+            <div class="table-wrap" style="max-height: 520px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>Grup</th>
+                    <th>Pengirim</th>
+                    <th>Keterangan</th>
+                    <th>Caption / Pesan</th>
+                  </tr>
+                </thead>
+                <tbody id="historyTableBody">
+                  <tr><td colspan="5" class="brand-sub">Belum ada riwayat transfer tercatat.</td></tr>
+                </tbody>
+              </table>
             </div>
-          </div>
-          <label for="targetGroupNames" style="margin-top: 8px;">Daftar Nama Grup Target (1 nama per baris)</label>
-          <textarea id="targetGroupNames" rows="3" placeholder="BIDANG P3IMAS BAZNAS SUMBAWA"></textarea>
-          <div class="form-hint">Centang grup di atas atau ketik manual. Bot akan membalas di grup yang namanya mengandung teks di atas.</div>
+          </section>
         </div>
 
-        <div class="form-group">
-          <label for="kataKunci">Kata Kunci Transfer (pisahkan dengan koma)</label>
-          <textarea id="kataKunci" rows="2" placeholder="transfer, tf, bukti, zakat, infak, sedekah"></textarea>
-        </div>
-
-        <div class="form-group">
-          <label for="cooldownDetik">Cooldown per Pengirim (detik)</label>
-          <input type="number" id="cooldownDetik" min="1" max="3600" value="15" />
-        </div>
-
-        <div class="checkbox-row">
-          <input type="checkbox" id="balasGambarTanpaCaption" />
-          <label for="balasGambarTanpaCaption">Balas gambar/dokumen meskipun tanpa caption</label>
-        </div>
-
-        <div class="checkbox-row" style="margin-bottom: 14px;">
-          <input type="checkbox" id="balasTeksDenganKataKunci" />
-          <label for="balasTeksDenganKataKunci">Balas pesan teks biasa yang mengandung kata kunci</label>
-        </div>
-
-        <div class="form-group">
-          <label for="pesanBalasan">Pesan Balasan Otomatis (Default)</label>
-          <textarea id="pesanBalasan" rows="5"></textarea>
-          <div class="form-hint">Variabel yang didukung (jika aktif): <code>{nama}</code> (nama pengirim) dan <code>{grup}</code> (nama grup).</div>
-        </div>
-
-        <div class="feature-box">
-          <div class="feature-box-head">
-            <label class="checkbox-row" style="margin: 0; font-weight: 600;">
-              <input type="checkbox" id="enableDynamicVariables" />
-              Gunakan Variabel Dinamis (<code>{nama}</code> &amp; <code>{grup}</code>)
-            </label>
-          </div>
-        </div>
-
-        <div class="feature-box">
-          <div class="feature-box-head">
-            <label class="checkbox-row" style="margin: 0; font-weight: 600;">
-              <input type="checkbox" id="enablePerGroupTemplates" />
-              Pesan Balasan Khusus per Grup
-            </label>
-            <button type="button" class="btn" id="addTemplateBtn">+ Tambah Template</button>
-          </div>
-          <div class="feature-box-body" id="groupTemplatesBody">
-            <div id="groupTemplatesList"></div>
-            <div class="form-hint">Jika nama grup mengandung kata kunci di atas, bot memakai pesan khusus ini menggantikan pesan default.</div>
-          </div>
-        </div>
-
-        <div class="feature-box">
-          <div class="feature-box-head">
-            <label class="checkbox-row" style="margin: 0; font-weight: 600;">
-              <input type="checkbox" id="enableWorkingHours" />
-              Batasi Jam Operasional (WITA)
-            </label>
-          </div>
-          <div class="feature-box-body" id="workingHoursBody">
-            <div class="inline-grid">
+        <!-- TAB 5: KIRIM PESAN MANUAL -->
+        <div class="tab-panel" id="tab-broadcast">
+          <section class="card col-12" id="broadcastSection">
+            <h2>Kirim Pengumuman / Test ke Grup</h2>
+            <div id="broadcastAlert" class="alert"></div>
+            <form id="broadcastForm">
               <div class="form-group">
-                <label for="workingHoursStart">Jam Mulai</label>
-                <input type="time" id="workingHoursStart" value="08:00" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:8px;" />
+                <label for="broadcastGroupSelect">Pilih Grup Tujuan</label>
+                <select id="broadcastGroupSelect" required>
+                  <option value="">-- Pilih grup --</option>
+                </select>
               </div>
               <div class="form-group">
-                <label for="workingHoursEnd">Jam Selesai</label>
-                <input type="time" id="workingHoursEnd" value="16:00" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:8px;" />
+                <label for="broadcastText">Isi Pesan</label>
+                <textarea id="broadcastText" rows="5" placeholder="Assalamu'alaikum, pengumuman untuk grup..." required></textarea>
               </div>
-            </div>
-            <div class="form-group">
-              <label>Hari Kerja Aktif</label>
-              <div class="day-pills" id="workingDaysGroup">
-                <label class="day-pill"><input type="checkbox" value="1" /> Sen</label>
-                <label class="day-pill"><input type="checkbox" value="2" /> Sel</label>
-                <label class="day-pill"><input type="checkbox" value="3" /> Rab</label>
-                <label class="day-pill"><input type="checkbox" value="4" /> Kam</label>
-                <label class="day-pill"><input type="checkbox" value="5" /> Jum</label>
-                <label class="day-pill"><input type="checkbox" value="6" /> Sab</label>
-                <label class="day-pill"><input type="checkbox" value="0" /> Min</label>
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="offHoursAction">Saat Di Luar Jam Kerja</label>
-              <select id="offHoursAction">
-                <option value="custom_reply">Kirim pesan balasan di luar jam kerja</option>
-                <option value="ignore">Jangan balas sama sekali (abaikan)</option>
-              </select>
-            </div>
-            <div class="form-group" style="margin-bottom: 0;">
-              <label for="offHoursMessage">Pesan Di Luar Jam Kerja</label>
-              <textarea id="offHoursMessage" rows="3"></textarea>
-            </div>
-          </div>
+              <button type="submit" class="btn btn-primary" id="broadcastBtn">Kirim Pesan Sekarang</button>
+            </form>
+          </section>
         </div>
-
-        <div class="feature-box">
-          <div class="feature-box-head">
-            <label class="checkbox-row" style="margin: 0; font-weight: 600;">
-              <input type="checkbox" id="enableTransferHistory" />
-              Aktifkan Rekap Riwayat Bukti Transfer &amp; Export CSV
-            </label>
-          </div>
-        </div>
-
-        <div class="feature-box">
-          <div class="feature-box-head">
-            <label class="checkbox-row" style="margin: 0; font-weight: 600;">
-              <input type="checkbox" id="enableManualBroadcast" />
-              Aktifkan Form Kirim Pengumuman / Test ke Grup
-            </label>
-          </div>
-        </div>
-
-        <div class="feature-box">
-          <div class="feature-box-head">
-            <label class="checkbox-row" style="margin: 0; font-weight: 600;">
-              <input type="checkbox" id="enableLogoutAlert" />
-              Aktifkan Notifikasi Webhook Jika Bot Logout
-            </label>
-          </div>
-          <div class="feature-box-body" id="logoutAlertBody">
-            <div class="form-group" style="margin-bottom: 0;">
-              <label for="logoutAlertWebhookUrl">Webhook URL (Telegram / Discord / Custom)</label>
-              <input type="text" id="logoutAlertWebhookUrl" placeholder="https://..." />
-              <div class="form-hint">Bot akan mengirim POST JSON ke URL ini jika sesi WhatsApp tiba-tiba keluar (logged out).</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label for="allowedEmails">Email Admin Google yang Diizinkan (pisahkan dengan koma)</label>
-          <input type="text" id="allowedEmails" placeholder="admin@baznassumbawa.id, email@gmail.com" />
-          <div class="form-hint" id="emailsHint"></div>
-        </div>
-
-        <div class="form-group" id="passwordFieldWrap">
-          <label for="newAdminPassword">Ubah Password Admin Dashboard (opsional)</label>
-          <input type="password" id="newAdminPassword" placeholder="Kosongkan jika tidak ingin mengubah password" />
-          <div class="form-hint" id="passwordHint"></div>
-        </div>
-
-        <button type="submit" class="btn btn-primary" id="saveConfigBtn">Simpan Pengaturan</button>
-      </form>
-    </section>
-
-    <section class="card col-12" id="historyCard">
-      <h2>
-        Riwayat Bukti Transfer Masuk
-        <span class="actions">
-          <input type="text" id="historySearchInput" placeholder="Cari pengirim / grup..." style="width: 210px; padding: 6px 10px;" />
-          <a href="api/history/export" class="btn" style="text-decoration: none;">Download CSV</a>
-          <button type="button" class="btn btn-danger" id="clearHistoryBtn">Hapus Riwayat</button>
-        </span>
-      </h2>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Waktu</th>
-              <th>Grup</th>
-              <th>Pengirim</th>
-              <th>Keterangan</th>
-              <th>Caption / Pesan</th>
-            </tr>
-          </thead>
-          <tbody id="historyTableBody">
-            <tr><td colspan="5" class="brand-sub">Belum ada riwayat transfer tercatat.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card col-12">
-      <h2>
-        Log Aktivitas Bot
-        <span class="brand-sub">Auto-refresh setiap 3 detik</span>
-      </h2>
-      <div class="log-box" id="logBox">
-        <div class="log-line">Memuat log...</div>
-      </div>
-    </section>
-  </main>
+      </main>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>
