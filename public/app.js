@@ -36,7 +36,7 @@ function formatUptime(sec) {
 async function apiFetch(url, options = {}) {
   const res = await fetch(url, options);
   if (res.status === 401) {
-    window.location.href = '/login.html';
+    window.location.href = 'login.html';
     throw new Error('Unauthorized');
   }
   const data = await res.json();
@@ -126,7 +126,7 @@ function renderStatus(data) {
 
 async function fetchStatus() {
   try {
-    const data = await apiFetch('/api/status');
+    const data = await apiFetch('api/status');
     renderStatus(data);
   } catch (err) {
     if (err.message !== 'Unauthorized') {
@@ -137,7 +137,7 @@ async function fetchStatus() {
 
 async function loadConfigForm() {
   try {
-    const { config } = await apiFetch('/api/config');
+    const { config } = await apiFetch('api/config');
     document.getElementById('targetGroupNames').value = (config.targetGroupNames || []).join('\n');
     document.getElementById('kataKunci').value = (config.kataKunci || []).join(', ');
     document.getElementById('cooldownDetik').value = config.cooldownDetik ?? 15;
@@ -193,7 +193,7 @@ configForm.addEventListener('submit', async (e) => {
       newAdminPassword: document.getElementById('newAdminPassword').value
     };
 
-    const res = await apiFetch('/api/config', {
+    const res = await apiFetch('api/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -213,7 +213,7 @@ configForm.addEventListener('submit', async (e) => {
 reconnectBtn.addEventListener('click', async () => {
   reconnectBtn.disabled = true;
   try {
-    await apiFetch('/api/bot/reconnect', { method: 'POST' });
+    await apiFetch('api/bot/reconnect', { method: 'POST' });
     fetchStatus();
   } catch (err) {
     alert(err.message);
@@ -226,7 +226,7 @@ resetBtn.addEventListener('click', async () => {
   if (!confirm('Reset sesi WhatsApp? Anda perlu scan QR Code ulang di browser.')) return;
   resetBtn.disabled = true;
   try {
-    await apiFetch('/api/bot/reset-session', { method: 'POST' });
+    await apiFetch('api/bot/reset-session', { method: 'POST' });
     fetchStatus();
   } catch (err) {
     alert(err.message);
@@ -237,9 +237,9 @@ resetBtn.addEventListener('click', async () => {
 
 logoutBtn.addEventListener('click', async () => {
   try {
-    await fetch('/api/logout', { method: 'POST' });
+    await fetch('api/logout', { method: 'POST' });
   } finally {
-    window.location.href = '/login.html';
+    window.location.href = 'login.html';
   }
 });
 

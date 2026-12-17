@@ -1,0 +1,7 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/n1579664/public_html/wa_blass/
+    - /bin/mkdir -p $DEPLOYPATH/tmp
+    - /bin/rsync -av --exclude='.git' --exclude='.cpanel.yml' --exclude='auth_info/*' --exclude='node_modules/*' --exclude='.env' * $DEPLOYPATH
+    - /bin/touch $DEPLOYPATH/tmp/restart.txt

@@ -108,8 +108,18 @@ function requireAuth(req, res, next) {
   return res.status(401).json({ ok: false, error: 'Sesi login berakhir. Silakan login ulang.' });
 }
 
+const router = express.Router();
+
+// Pastikan akses tanpa trailing slash pada subfolder (/wa_blass) diarahkan ke /wa_blass/
+app.use((req, res, next) => {
+  if (req.path === '/wa_blass' && !req.originalUrl.endsWith('/')) {
+    return res.redirect(301, '/wa_blass/');
+  }
+  return next();
+});
+
 // Health check publik (berguna untuk monitoring / Cron Job cPanel)
-app.get('/health', (req, res) => {
+router.get('/health', (req, res) => {
   const state = getBotState();
   res.json({
     ok: true,
@@ -119,31 +129,31 @@ app.get('/health', (req, res) => {
 });
 
 // Halaman utama & login
-app.get('/', (req, res) => {
+router.get('/', (req, res) => {
   if (!isAuthenticated(req)) {
-    return res.redirect('/login.html');
+    return res.redirect('login.html');
   }
   return res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.get('/index.html', (req, res) => {
+router.get('/index.html', (req, res) => {
   if (!isAuthenticated(req)) {
-    return res.redirect('/login.html');
+    return res.redirect('login.html');
   }
   return res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.get('/login', (req, res) => {
+router.get('/login', (req, res) => {
   if (isAuthenticated(req)) {
-    return res.redirect('/');
+    return res.redirect('./');
   }
   return res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { index: false }));
+router.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
 // Auth API
-app.post('/api/login', (req, res) => {
+router.post('/api/login', (req, res) => {
   const password = req.body?.password || '';
   if (!safeEqual(password, getAdminPassword())) {
     return res.status(401).json({ ok: false, error: 'Password salah.' });
@@ -152,13 +162,13 @@ app.post('/api/login', (req, res) => {
   return res.json({ ok: true });
 });
 
-app.post('/api/logout', (req, res) => {
+router.post('/api/logout', (req, res) => {
   res.clearCookie(COOKIE_NAME, { path: '/' });
   return res.json({ ok: true });
 });
 
 // Protected Bot & Config API
-app.get('/api/status', requireAuth, (req, res) => {
+router.get('/api/status', requireAuth, (req, res) => {
   const state = getBotState();
   res.json({
     ok: true,
@@ -175,7 +185,7 @@ app.get('/api/status', requireAuth, (req, res) => {
   });
 });
 
-app.get('/api/config', requireAuth, (req, res) => {
+router.get('/api/config', requireAuth, (req, res) => {
   const cfg = loadConfig();
   res.json({
     ok: true,
@@ -191,7 +201,7 @@ app.get('/api/config', requireAuth, (req, res) => {
   });
 });
 
-app.post('/api/config', requireAuth, (req, res) => {
+router.post('/api/config', requireAuth, (req, res) => {
   try {
     const current = loadConfig();
     const body = req.body || {};
@@ -237,15 +247,18 @@ app.post('/api/config', requireAuth, (req, res) => {
   }
 });
 
-app.post('/api/bot/reconnect', requireAuth, async (req, res) => {
+router.post('/api/bot/reconnect', requireAuth, async (req, res) => {
   await reconnectBot();
   res.json({ ok: true, message: 'Bot sedang menyambung ulang.' });
 });
 
-app.post('/api/bot/reset-session', requireAuth, async (req, res) => {
+router.post('/api/bot/reset-session', requireAuth, async (req, res) => {
   await resetSession();
   res.json({ ok: true, message: 'Sesi dihapus. Silakan scan QR Code baru.' });
 });
+
+app.use('/wa_blass', router);
+app.use('/', router);
 
 app.listen(PORT, () => {
   console.log(`====================================================`);
