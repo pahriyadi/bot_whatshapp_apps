@@ -18,17 +18,25 @@ const AUTH_DIR = path.join(ROOT_DIR, 'auth_info');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const HISTORY_PATH = path.join(DATA_DIR, 'history.json');
 const CONTACTS_PATH = path.join(DATA_DIR, 'contacts.json');
+const SCHEDULES_PATH = path.join(DATA_DIR, 'schedules.json');
+const AUDIT_PATH = path.join(DATA_DIR, 'audit.json');
 
 const MAX_LOGS = 100;
 const MAX_HISTORY = 1000;
+const MAX_AUDIT = 500;
+const RECONNECT_BACKOFF_MS = [3000, 10000, 30000, 60000];
+
 const lastReplyPerSender = new Map();
+const lastDmReplyPerSender = new Map();
 const groupNameCache = new Map();
 const contactsCache = new Map();
 const startTimeSec = Math.floor(Date.now() / 1000);
 
 let activeSock = null;
 let reconnectTimer = null;
+let reconnectAttempt = 0;
 let isShuttingDown = false;
+let broadcastCancelRequested = false;
 
 const botState = {
   status: 'starting',
@@ -39,11 +47,29 @@ const botState = {
   userName: null,
   groups: [],
   logs: [],
+  broadcast: {
+    running: false,
+    total: 0,
+    sent: 0,
+    failed: 0,
+    cancelled: false
+  },
   stats: {
     repliesSent: 0,
     startedAt: new Date().toISOString()
   }
 };
+
+// Pembersihan berkala Map cooldown agar RAM tetap hemat
+setInterval(() => {
+  const cutoff = Date.now() - 60 * 60 * 1000;
+  for (const [k, ts] of lastReplyPerSender.entries()) {
+    if (ts < cutoff) lastReplyPerSender.delete(k);
+  }
+  for (const [k, ts] of lastDmReplyPerSender.entries()) {
+    if (ts < cutoff) lastDmReplyPerSender.delete(k);
+  }
+}, 10 * 60 * 1000).unref();
 
 function addLog(level, message) {
   const entry = {
@@ -58,6 +84,27 @@ function addLog(level, message) {
   }
   botState.lastUpdated = entry.iso;
   console.log(`[${entry.time}] [${level.toUpperCase()}] ${message}`);
+}
+
+function ensureDataDir() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+}
+
+function readJsonArray(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeJsonFile(filePath, data) {
+  ensureDataDir();
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
 }
 
 function withConfigDefaults(raw = {}) {
@@ -88,8 +135,11 @@ function withConfigDefaults(raw = {}) {
       typeof raw.offHoursMessage === 'string' && raw.offHoursMessage.trim() !== ''
         ? raw.offHoursMessage
         : 'Terima kasih Bapak/Ibu *{nama}*. Pesan Anda di grup *{grup}* telah kami terima dan akan segera diproses oleh admin pada jam kerja (08.00–16.00 WITA).',
-    // Fitur 4: Kirim pesan manual dari dashboard
+    // Fitur 4: Broadcast aman (random delay & batas batch)
     enableManualBroadcast: raw.enableManualBroadcast !== undefined ? Boolean(raw.enableManualBroadcast) : true,
+    maxBroadcastTargets: raw.maxBroadcastTargets !== undefined ? Number(raw.maxBroadcastTargets) : 50,
+    broadcastDelayMinMs: Number(raw.broadcastDelayMinMs) || 3000,
+    broadcastDelayMaxMs: Number(raw.broadcastDelayMaxMs) || 7000,
     // Fitur 5: Notifikasi logout (Webhook & Email)
     enableLogoutAlert: Boolean(raw.enableLogoutAlert),
     logoutAlertWebhookUrl: typeof raw.logoutAlertWebhookUrl === 'string' ? raw.logoutAlertWebhookUrl.trim() : '',
@@ -98,7 +148,29 @@ function withConfigDefaults(raw = {}) {
     smtpHost: typeof raw.smtpHost === 'string' && raw.smtpHost.trim() !== '' ? raw.smtpHost.trim() : 'mail.baznassumbawa.id',
     smtpPort: Number(raw.smtpPort) || 465,
     smtpUser: typeof raw.smtpUser === 'string' ? raw.smtpUser.trim() : '',
-    smtpPass: typeof raw.smtpPass === 'string' ? raw.smtpPass : ''
+    smtpPass: typeof raw.smtpPass === 'string' ? raw.smtpPass : '',
+    // Fitur Baru: Auto-balas chat pribadi (DM) dengan menu ZIS
+    enablePersonalDmReply: Boolean(raw.enablePersonalDmReply),
+    dmWelcomeMessage:
+      typeof raw.dmWelcomeMessage === 'string' && raw.dmWelcomeMessage.trim() !== ''
+        ? raw.dmWelcomeMessage
+        : "Assalamu'alaikum *{nama}*, selamat datang di layanan informasi *BAZNAS Sumbawa*.\n\nSilakan balas dengan angka berikut:\n*1* - Nomor Rekening Zakat/Infak\n*2* - Informasi QRIS\n*3* - Alamat & Jam Layanan Kantor",
+    dmMenuItems: Array.isArray(raw.dmMenuItems) && raw.dmMenuItems.length > 0
+      ? raw.dmMenuItems
+      : [
+          {
+            keyword: '1',
+            reply: 'Rekening resmi *BAZNAS Kabupaten Sumbawa*:\n- BSI: (silakan isi nomor rekening)\n- Bank NTB Syariah: (silakan isi nomor rekening)\n\nMohon kirimkan bukti transfer jika sudah bertransaksi.'
+          },
+          {
+            keyword: '2',
+            reply: 'Untuk pembayaran via *QRIS BAZNAS*, silakan scan QRIS resmi yang tersedia di kantor atau minta poster QRIS kepada admin.'
+          },
+          {
+            keyword: '3',
+            reply: '*Kantor BAZNAS Kabupaten Sumbawa*\nJam layanan: Senin–Jumat, 08.00–16.00 WITA.'
+          }
+        ]
   };
 }
 
@@ -120,66 +192,181 @@ function saveConfig(nextConfig) {
   addLog('info', 'Konfigurasi config.json berhasil diperbarui melalui dashboard.');
 }
 
-function loadHistory() {
-  try {
-    if (!fs.existsSync(HISTORY_PATH)) return [];
-    const parsed = JSON.parse(fs.readFileSync(HISTORY_PATH, 'utf8'));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+// --- Riwayat Transfer + Kategori ZIS + Verifikasi ---
+function detectZisCategory(text) {
+  const lower = String(text || '').toLowerCase();
+  if (lower.includes('zakat') || lower.includes('maal') || lower.includes('fitrah') || lower.includes('profesi')) {
+    return 'Zakat';
   }
+  if (lower.includes('infak') || lower.includes('infaq')) {
+    return 'Infak';
+  }
+  if (lower.includes('sedekah') || lower.includes('shodaqoh') || lower.includes('donasi')) {
+    return 'Sedekah';
+  }
+  return 'Umum';
+}
+
+function loadHistory() {
+  return readJsonArray(HISTORY_PATH);
 }
 
 function appendHistory(record) {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
     const list = loadHistory();
     list.unshift(record);
-    if (list.length > MAX_HISTORY) {
-      list.length = MAX_HISTORY;
-    }
-    fs.writeFileSync(HISTORY_PATH, JSON.stringify(list, null, 2), 'utf8');
+    if (list.length > MAX_HISTORY) list.length = MAX_HISTORY;
+    writeJsonFile(HISTORY_PATH, list);
   } catch (err) {
     addLog('error', `Gagal menyimpan riwayat transfer: ${err.message}`);
   }
 }
 
+function toggleHistoryVerify(id, adminEmail = 'Admin') {
+  const list = loadHistory();
+  const idx = list.findIndex((item) => item && item.id === id);
+  if (idx === -1) return null;
+  const nextVerified = !Boolean(list[idx].verified);
+  list[idx].verified = nextVerified;
+  list[idx].verifiedBy = nextVerified ? adminEmail : '';
+  list[idx].verifiedAt = nextVerified
+    ? new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', hour12: false })
+    : '';
+  writeJsonFile(HISTORY_PATH, list);
+  return list[idx];
+}
+
 function clearHistory() {
   try {
-    if (fs.existsSync(HISTORY_PATH)) {
-      fs.writeFileSync(HISTORY_PATH, '[]', 'utf8');
-    }
+    writeJsonFile(HISTORY_PATH, []);
     addLog('info', 'Riwayat bukti transfer dibersihkan.');
   } catch (err) {
     addLog('error', `Gagal menghapus riwayat: ${err.message}`);
   }
 }
 
-function loadSavedContacts() {
-  try {
-    if (!fs.existsSync(CONTACTS_PATH)) return;
-    const list = JSON.parse(fs.readFileSync(CONTACTS_PATH, 'utf8'));
-    if (Array.isArray(list)) {
-      for (const c of list) {
-        if (c && c.jid) contactsCache.set(c.jid, c);
-      }
+function getTransferStats() {
+  const items = loadHistory();
+  const now = new Date();
+  const todayStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Makassar' });
+  const weekAgoMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+
+  let todayCount = 0;
+  let weekCount = 0;
+  let verifiedCount = 0;
+  const groupCounts = new Map();
+  const categoryCounts = { Zakat: 0, Infak: 0, Sedekah: 0, Umum: 0 };
+
+  for (const item of items) {
+    const ts = new Date(item.timestamp || 0).getTime();
+    if (!Number.isNaN(ts)) {
+      const itemDate = new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Makassar' });
+      if (itemDate === todayStr) todayCount += 1;
+      if (ts >= weekAgoMs) weekCount += 1;
     }
+    if (item.verified) verifiedCount += 1;
+    const grp = item.groupName || 'Lainnya';
+    groupCounts.set(grp, (groupCounts.get(grp) || 0) + 1);
+    const cat = item.category || 'Umum';
+    categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+  }
+
+  const topGroups = Array.from(groupCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([name, count]) => ({ name, count }));
+
+  return {
+    total: items.length,
+    todayCount,
+    weekCount,
+    verifiedCount,
+    unverifiedCount: items.length - verifiedCount,
+    categoryCounts,
+    topGroups
+  };
+}
+
+// --- Audit Log Multi-Admin ---
+function loadAuditLogs() {
+  return readJsonArray(AUDIT_PATH);
+}
+
+function addAuditLog({ adminEmail = 'system', ip = '-', action = '', detail = '' }) {
+  try {
+    const list = loadAuditLogs();
+    list.unshift({
+      waktu: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', hour12: false }),
+      iso: new Date().toISOString(),
+      adminEmail,
+      ip,
+      action,
+      detail
+    });
+    if (list.length > MAX_AUDIT) list.length = MAX_AUDIT;
+    writeJsonFile(AUDIT_PATH, list);
   } catch {
-    // ignore corrupt contacts file
+    // ignore audit write errors
+  }
+}
+
+// --- Backup & Restore ---
+function exportBackupBundle() {
+  const cfg = loadConfig();
+  const safeCfg = { ...cfg };
+  delete safeCfg.adminPassword;
+  delete safeCfg.smtpPass;
+  return {
+    exportedAt: new Date().toISOString(),
+    app: 'bot-wa-baznas',
+    config: safeCfg,
+    history: loadHistory(),
+    contacts: getContactsList(),
+    schedules: loadSchedules()
+  };
+}
+
+function restoreBackupBundle(bundle) {
+  if (!bundle || typeof bundle !== 'object' || bundle.app !== 'bot-wa-baznas') {
+    throw new Error('File backup tidak valid atau bukan milik Bot WA BAZNAS.');
+  }
+  const currentCfg = loadConfig();
+  if (bundle.config && typeof bundle.config === 'object') {
+    const mergedCfg = {
+      ...bundle.config,
+      adminPassword: currentCfg.adminPassword,
+      smtpPass: currentCfg.smtpPass
+    };
+    saveConfig(mergedCfg);
+  }
+  if (Array.isArray(bundle.history)) {
+    writeJsonFile(HISTORY_PATH, bundle.history.slice(0, MAX_HISTORY));
+  }
+  if (Array.isArray(bundle.contacts)) {
+    writeJsonFile(CONTACTS_PATH, bundle.contacts);
+    contactsCache.clear();
+    loadSavedContacts();
+  }
+  if (Array.isArray(bundle.schedules)) {
+    writeJsonFile(SCHEDULES_PATH, bundle.schedules);
+  }
+  addLog('info', 'Backup berhasil dipulihkan (restore) melalui dashboard.');
+}
+
+// --- Kontak ---
+function loadSavedContacts() {
+  const list = readJsonArray(CONTACTS_PATH);
+  for (const c of list) {
+    if (c && c.jid) contactsCache.set(c.jid, c);
   }
 }
 
 function saveContactsToDisk() {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
     const list = Array.from(contactsCache.values()).sort((a, b) =>
       String(a.name || a.number).localeCompare(String(b.name || b.number))
     );
-    fs.writeFileSync(CONTACTS_PATH, JSON.stringify(list, null, 2), 'utf8');
+    writeJsonFile(CONTACTS_PATH, list);
   } catch {
     // ignore write error
   }
@@ -230,6 +417,84 @@ function normalizeWhatsAppTarget(raw) {
 
 loadSavedContacts();
 
+// --- Jadwal Pesan (Scheduled Broadcast) ---
+function loadSchedules() {
+  return readJsonArray(SCHEDULES_PATH);
+}
+
+function saveSchedules(list) {
+  writeJsonFile(SCHEDULES_PATH, list);
+}
+
+function getMakassarDateTimeParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(date);
+  const map = {};
+  for (const p of parts) map[p.type] = p.value;
+  return {
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    timeStr: `${map.hour}:${map.minute}`,
+    isoMinute: `${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}`
+  };
+}
+
+let schedulerRunning = false;
+setInterval(async () => {
+  if (schedulerRunning || botState.status !== 'connected') return;
+  schedulerRunning = true;
+  try {
+    const schedules = loadSchedules();
+    if (schedules.length === 0) return;
+
+    const nowParts = getMakassarDateTimeParts();
+    let changed = false;
+
+    for (const item of schedules) {
+      if (!item || !item.enabled || !item.scheduledAt) continue;
+      const [schedDate, schedTime] = String(item.scheduledAt).split('T');
+      if (!schedDate || !schedTime) continue;
+
+      let isDue = false;
+      if (item.repeat === 'daily') {
+        isDue = nowParts.timeStr === schedTime && item.lastRunKey !== nowParts.isoMinute && nowParts.dateStr >= schedDate;
+      } else if (item.repeat === 'weekly') {
+        const d1 = new Date(`${schedDate}T00:00:00+08:00`).getDay();
+        const d2 = new Date(`${nowParts.dateStr}T00:00:00+08:00`).getDay();
+        isDue = d1 === d2 && nowParts.timeStr === schedTime && item.lastRunKey !== nowParts.isoMinute && nowParts.dateStr >= schedDate;
+      } else {
+        isDue = nowParts.isoMinute >= item.scheduledAt && !item.lastRunKey;
+      }
+
+      if (!isDue) continue;
+
+      item.lastRunKey = nowParts.isoMinute;
+      item.lastRunAt = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar', hour12: false });
+      if (item.repeat === 'once') {
+        item.enabled = false;
+      }
+      changed = true;
+
+      try {
+        addLog('info', `Menjalankan pesan terjadwal "${item.name || item.id}"...`);
+        await sendBulkMessages(item.targets || [], item.text || '');
+      } catch (err) {
+        addLog('error', `Gagal menjalankan jadwal "${item.name || item.id}": ${err.message}`);
+      }
+    }
+
+    if (changed) saveSchedules(schedules);
+  } finally {
+    schedulerRunning = false;
+  }
+}, 30 * 1000).unref();
+
 function refreshGroupTargetFlags(config) {
   const targets = Array.isArray(config.targetGroupNames) ? config.targetGroupNames : [];
   botState.groups = botState.groups.map((g) => ({
@@ -255,9 +520,7 @@ function isWithinWorkingHours(config) {
   }).formatToParts(now);
 
   const map = {};
-  for (const p of parts) {
-    map[p.type] = p.value;
-  }
+  for (const p of parts) map[p.type] = p.value;
 
   const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
   const dayNum = dayMap[map.weekday] ?? now.getDay();
@@ -267,10 +530,7 @@ function isWithinWorkingHours(config) {
   const currentMinutes = Number(map.hour) * 60 + Number(map.minute);
   const [sh, sm] = String(config.workingHoursStart || '08:00').split(':').map(Number);
   const [eh, em] = String(config.workingHoursEnd || '16:00').split(':').map(Number);
-  const startMinutes = (sh || 0) * 60 + (sm || 0);
-  const endMinutes = (eh || 0) * 60 + (em || 0);
-
-  return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
+  return currentMinutes >= (sh || 0) * 60 + (sm || 0) && currentMinutes <= (eh || 0) * 60 + (em || 0);
 }
 
 function applyTemplateVariables(text, { senderName, groupName }) {
@@ -283,9 +543,7 @@ function resolveReplyText(config, groupName, senderName) {
   let template = config.pesanBalasan || '';
 
   if (config.enableWorkingHours && !isWithinWorkingHours(config)) {
-    if (config.offHoursAction === 'ignore') {
-      return null;
-    }
+    if (config.offHoursAction === 'ignore') return null;
     template = config.offHoursMessage || template;
   } else if (config.enablePerGroupTemplates && Array.isArray(config.groupTemplates)) {
     const lowerGroup = String(groupName || '').toLowerCase();
@@ -296,15 +554,12 @@ function resolveReplyText(config, groupName, senderName) {
         item.replyText &&
         lowerGroup.includes(String(item.groupKeyword).toLowerCase())
     );
-    if (matched) {
-      template = matched.replyText;
-    }
+    if (matched) template = matched.replyText;
   }
 
-  if (config.enableDynamicVariables) {
-    return applyTemplateVariables(template, { senderName, groupName });
-  }
-  return template;
+  return config.enableDynamicVariables
+    ? applyTemplateVariables(template, { senderName, groupName })
+    : template;
 }
 
 async function sendEmailAlert(config, subject, text) {
@@ -322,10 +577,7 @@ async function sendEmailAlert(config, subject, text) {
     host: smtpHost,
     port: smtpPort,
     secure: smtpPort === 465,
-    auth: {
-      user: smtpUser,
-      pass: smtpPass
-    }
+    auth: { user: smtpUser, pass: smtpPass }
   });
 
   await transporter.sendMail({
@@ -390,6 +642,32 @@ function clearReconnectTimer() {
   }
 }
 
+async function handlePersonalDmMessage(sock, msg, config, textMsg) {
+  const remoteJid = msg.key.remoteJid || '';
+  if (!remoteJid.endsWith('@s.whatsapp.net')) return;
+
+  const trimmed = String(textMsg || '').trim().toLowerCase();
+  if (!trimmed) return;
+
+  const nowMs = Date.now();
+  const prevMs = lastDmReplyPerSender.get(remoteJid) || 0;
+  if (nowMs - prevMs < 10 * 1000) return;
+
+  const senderName = msg.pushName || 'Bapak/Ibu';
+  const menuItems = Array.isArray(config.dmMenuItems) ? config.dmMenuItems : [];
+  const matchedItem = menuItems.find(
+    (m) => m && m.keyword && trimmed === String(m.keyword).trim().toLowerCase()
+  );
+
+  const rawReply = matchedItem ? matchedItem.reply : config.dmWelcomeMessage;
+  if (!rawReply) return;
+
+  const replyText = applyTemplateVariables(rawReply, { senderName, groupName: '' });
+  lastDmReplyPerSender.set(remoteJid, nowMs);
+  await sock.sendMessage(remoteJid, { text: replyText }, { quoted: msg });
+  addLog('info', `Auto-balas chat pribadi ke ${senderName} (${remoteJid.split('@')[0]}).`);
+}
+
 async function startBot() {
   if (isShuttingDown) return;
   clearReconnectTimer();
@@ -429,9 +707,7 @@ async function startBot() {
     sock.ev.on('contacts.upsert', (contacts) => upsertContacts(contacts));
     sock.ev.on('contacts.update', (updates) => upsertContacts(updates));
     sock.ev.on('messaging-history.set', ({ contacts }) => {
-      if (Array.isArray(contacts) && contacts.length > 0) {
-        upsertContacts(contacts);
-      }
+      if (Array.isArray(contacts) && contacts.length > 0) upsertContacts(contacts);
     });
 
     sock.ev.on('connection.update', async (update) => {
@@ -450,6 +726,7 @@ async function startBot() {
       }
 
       if (connection === 'open') {
+        reconnectAttempt = 0;
         botState.status = 'connected';
         botState.qrDataUrl = null;
         botState.connectedAt = new Date().toISOString();
@@ -491,8 +768,10 @@ async function startBot() {
 
         if (shouldReconnect) {
           botState.status = 'disconnected';
-          addLog('warn', `Koneksi terputus (kode: ${statusCode ?? 'unknown'}). Menyambung ulang dalam 3 detik...`);
-          reconnectTimer = setTimeout(startBot, 3000);
+          const delayMs = RECONNECT_BACKOFF_MS[Math.min(reconnectAttempt, RECONNECT_BACKOFF_MS.length - 1)];
+          reconnectAttempt += 1;
+          addLog('warn', `Koneksi terputus (kode: ${statusCode ?? 'unknown'}). Menyambung ulang dalam ${delayMs / 1000} detik...`);
+          reconnectTimer = setTimeout(startBot, delayMs);
         } else {
           botState.status = 'logged_out';
           botState.phoneNumber = null;
@@ -507,9 +786,7 @@ async function startBot() {
       if (type !== 'notify') return;
       const latestConfig = loadConfig();
 
-      if (latestConfig.autoReplyPaused) {
-        return;
-      }
+      if (latestConfig.autoReplyPaused) return;
 
       for (const msg of messages) {
         try {
@@ -522,10 +799,26 @@ async function startBot() {
           }
 
           const remoteJid = msg.key.remoteJid || '';
-          if (!remoteJid.endsWith('@g.us')) continue;
-
           const msgTs = Number(msg.messageTimestamp || 0);
           if (msgTs && msgTs < startTimeSec - 5) continue;
+
+          const content =
+            msg.message.ephemeralMessage?.message ||
+            msg.message.viewOnceMessage?.message ||
+            msg.message.viewOnceMessageV2?.message ||
+            msg.message;
+
+          const textMsg = content.conversation || content.extendedTextMessage?.text || '';
+
+          // Chat Pribadi (DM) jika diaktifkan
+          if (remoteJid.endsWith('@s.whatsapp.net')) {
+            if (latestConfig.enablePersonalDmReply) {
+              await handlePersonalDmMessage(sock, msg, latestConfig, textMsg);
+            }
+            continue;
+          }
+
+          if (!remoteJid.endsWith('@g.us')) continue;
 
           let groupName = groupNameCache.get(remoteJid);
           if (!groupName) {
@@ -543,16 +836,8 @@ async function startBot() {
           );
           if (!isTargetGroup) continue;
 
-          const content =
-            msg.message.ephemeralMessage?.message ||
-            msg.message.viewOnceMessage?.message ||
-            msg.message.viewOnceMessageV2?.message ||
-            msg.message;
-
           const imageMsg = content.imageMessage;
           const docMsg = content.documentMessage;
-          const textMsg = content.conversation || content.extendedTextMessage?.text || '';
-
           const caption = imageMsg?.caption || docMsg?.caption || '';
           const isMedia = Boolean(imageMsg || docMsg);
 
@@ -594,17 +879,14 @@ async function startBot() {
 
           lastReplyPerSender.set(cooldownKey, nowMs);
 
-          await sock.sendMessage(
-            remoteJid,
-            { text: replyText },
-            { quoted: msg }
-          );
+          await sock.sendMessage(remoteJid, { text: replyText }, { quoted: msg });
 
           botState.stats.repliesSent += 1;
           addLog('success', `Balasan terkirim ke ${senderName} di grup "${groupName}" (${reason}).`);
 
           if (latestConfig.enableTransferHistory) {
-            const senderNumber = senderJid.split('@')[0].split(':')[0];
+            const senderNumber = (msg.key.participantAlt || senderJid).split('@')[0].split(':')[0];
+            const rawText = caption || textMsg || '';
             appendHistory({
               id: `${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
               timestamp: new Date(nowMs).toISOString(),
@@ -612,7 +894,11 @@ async function startBot() {
               groupName,
               senderName,
               senderNumber,
-              caption: (caption || textMsg || '').slice(0, 300),
+              category: detectZisCategory(rawText),
+              verified: false,
+              verifiedBy: '',
+              verifiedAt: '',
+              caption: rawText.slice(0, 300),
               reason
             });
           }
@@ -623,8 +909,10 @@ async function startBot() {
     });
   } catch (err) {
     botState.status = 'disconnected';
-    addLog('error', `Gagal menjalankan bot: ${err.message}. Mencoba ulang dalam 5 detik...`);
-    reconnectTimer = setTimeout(startBot, 5000);
+    const delayMs = RECONNECT_BACKOFF_MS[Math.min(reconnectAttempt, RECONNECT_BACKOFF_MS.length - 1)];
+    reconnectAttempt += 1;
+    addLog('error', `Gagal menjalankan bot: ${err.message}. Mencoba ulang dalam ${delayMs / 1000} detik...`);
+    reconnectTimer = setTimeout(startBot, delayMs);
   }
 }
 
@@ -642,13 +930,24 @@ async function sendManualMessage(jid, text) {
   addLog('success', `Pesan manual terkirim ke "${groupName}".`);
 }
 
-async function sendBulkMessages(targets, text) {
+function cancelBroadcast() {
+  if (!botState.broadcast.running) return false;
+  broadcastCancelRequested = true;
+  addLog('warn', 'Permintaan pembatalan broadcast diterima...');
+  return true;
+}
+
+async function sendBulkMessages(targets, text, media = null) {
   if (!activeSock || botState.status !== 'connected') {
     throw new Error('Bot belum terhubung ke WhatsApp.');
   }
+  if (botState.broadcast.running) {
+    throw new Error('Pengiriman massal lain sedang berjalan. Tunggu selesai atau batalkan terlebih dahulu.');
+  }
+
   const cleanText = String(text || '').trim();
-  if (!cleanText) {
-    throw new Error('Isi pesan wajib diisi.');
+  if (!cleanText && !media) {
+    throw new Error('Isi pesan atau lampiran wajib diisi.');
   }
 
   const uniqueJids = [];
@@ -665,85 +964,147 @@ async function sendBulkMessages(targets, text) {
     throw new Error('Pilih minimal 1 grup, kontak, atau masukkan nomor HP yang valid.');
   }
 
-  let sent = 0;
-  let failed = 0;
-  const errors = [];
-  const delayMs = uniqueJids.length > 1 ? 1500 : 0;
-
-  for (let i = 0; i < uniqueJids.length; i++) {
-    let jid = uniqueJids[i];
-    let step = 'init';
-    try {
-      let checkInfo = 'skipped';
-      if (jid.endsWith('@s.whatsapp.net')) {
-        step = 'onWhatsApp';
-        try {
-          const [waCheck] = await activeSock.onWhatsApp(jid);
-          checkInfo = JSON.stringify(waCheck || null);
-          if (waCheck && waCheck.exists === false) {
-            throw new Error(`Nomor ${jid.split('@')[0]} tidak terdaftar di WhatsApp.`);
-          }
-          if (waCheck && waCheck.jid) {
-            jid = waCheck.jid;
-          }
-        } catch (checkErr) {
-          if (checkErr.message.includes('tidak terdaftar')) {
-            throw checkErr;
-          }
-          checkInfo = `checkErr:${checkErr.message}`;
-        }
-      }
-
-      step = 'sendMessage';
-      const contact = contactsCache.get(jid);
-      const targetName = jid.endsWith('@g.us')
-        ? groupNameCache.get(jid) || jid
-        : contact?.name || jid.split('@')[0];
-
-      const personalized = cleanText
-        .replace(/\{nama\}/gi, targetName)
-        .replace(/\{grup\}/gi, jid.endsWith('@g.us') ? targetName : '');
-
-      await activeSock.sendMessage(jid, { text: personalized });
-      sent += 1;
-    } catch (err) {
-      failed += 1;
-      const pkgVer = (() => {
-        try {
-          return require('@whiskeysockets/baileys/package.json').version;
-        } catch {
-          return 'unknown';
-        }
-      })();
-      const extra = JSON.stringify({
-        step,
-        jid,
-        baileys: pkgVer,
-        status: err?.output?.statusCode || null,
-        data: err?.data || null,
-        stack: String(err?.stack || '').split('\n').slice(0, 3).map((s) => s.trim())
-      });
-      const errMsg = `${jid.split('@')[0]}: ${err.message} | ${extra}`;
-      errors.push(errMsg);
-      addLog('error', `Gagal kirim ke ${errMsg}`);
-    }
-    if (delayMs > 0 && i < uniqueJids.length - 1) {
-      await new Promise((r) => setTimeout(r, delayMs));
-    }
+  const cfg = loadConfig();
+  const maxTargets = Number(cfg.maxBroadcastTargets) || 0;
+  if (maxTargets > 0 && uniqueJids.length > maxTargets) {
+    throw new Error(`Jumlah penerima (${uniqueJids.length}) melebihi batas aman per sesi (${maxTargets}). Kurangi penerima atau ubah batas di Pengaturan.`);
   }
 
-  addLog('success', `Kirim pesan massal selesai: ${sent} terkirim, ${failed} gagal.`);
-  return { sent, failed, total: uniqueJids.length, errors };
+  const minDelay = Math.max(500, Number(cfg.broadcastDelayMinMs) || 3000);
+  const maxDelay = Math.max(minDelay, Number(cfg.broadcastDelayMaxMs) || 7000);
+
+  broadcastCancelRequested = false;
+  botState.broadcast = {
+    running: true,
+    total: uniqueJids.length,
+    sent: 0,
+    failed: 0,
+    cancelled: false
+  };
+
+  const errors = [];
+
+  try {
+    for (let i = 0; i < uniqueJids.length; i++) {
+      if (broadcastCancelRequested) {
+        botState.broadcast.cancelled = true;
+        addLog('warn', `Broadcast dibatalkan pada pesan ke-${i + 1} dari ${uniqueJids.length}.`);
+        break;
+      }
+
+      let jid = uniqueJids[i];
+      let step = 'init';
+      try {
+        if (jid.endsWith('@s.whatsapp.net')) {
+          step = 'onWhatsApp';
+          try {
+            const [waCheck] = await activeSock.onWhatsApp(jid);
+            if (waCheck && waCheck.exists === false) {
+              throw new Error(`Nomor ${jid.split('@')[0]} tidak terdaftar di WhatsApp.`);
+            }
+            if (waCheck && waCheck.jid) jid = waCheck.jid;
+          } catch (checkErr) {
+            if (checkErr.message.includes('tidak terdaftar')) throw checkErr;
+          }
+        }
+
+        step = 'sendMessage';
+        const contact = contactsCache.get(jid);
+        const targetName = jid.endsWith('@g.us')
+          ? groupNameCache.get(jid) || jid
+          : contact?.name || jid.split('@')[0];
+
+        const personalized = cleanText
+          .replace(/\{nama\}/gi, targetName)
+          .replace(/\{grup\}/gi, jid.endsWith('@g.us') ? targetName : '');
+
+        if (media && media.buffer) {
+          if (String(media.mime || '').startsWith('image/')) {
+            await activeSock.sendMessage(jid, { image: media.buffer, caption: personalized });
+          } else {
+            await activeSock.sendMessage(jid, {
+              document: media.buffer,
+              mimetype: media.mime || 'application/octet-stream',
+              fileName: media.filename || 'lampiran.pdf',
+              caption: personalized
+            });
+          }
+        } else {
+          await activeSock.sendMessage(jid, { text: personalized });
+        }
+
+        botState.broadcast.sent += 1;
+      } catch (err) {
+        botState.broadcast.failed += 1;
+        const errMsg = `${jid.split('@')[0]}: ${err.message} (step: ${step})`;
+        errors.push(errMsg);
+        addLog('error', `Gagal kirim ke ${errMsg}`);
+      }
+
+      if (uniqueJids.length > 1 && i < uniqueJids.length - 1 && !broadcastCancelRequested) {
+        const waitMs = Math.floor(minDelay + Math.random() * (maxDelay - minDelay));
+        await new Promise((r) => setTimeout(r, waitMs));
+      }
+    }
+  } finally {
+    botState.broadcast.running = false;
+  }
+
+  addLog(
+    'success',
+    `Kirim pesan massal selesai: ${botState.broadcast.sent} terkirim, ${botState.broadcast.failed} gagal${botState.broadcast.cancelled ? ' (dibatalkan)' : ''}.`
+  );
+  return { ...botState.broadcast, errors };
+}
+
+async function syncContactsFromWhatsApp() {
+  if (!activeSock || botState.status !== 'connected') {
+    throw new Error('Bot belum terhubung ke WhatsApp.');
+  }
+
+  try {
+    if (activeSock.authState?.keys?.set) {
+      await activeSock.authState.keys.set({
+        'app-state-sync-version': { regular_high: null, regular_low: null }
+      });
+    }
+    if (typeof activeSock.resyncAppState === 'function') {
+      await activeSock.resyncAppState(['regular_high', 'regular_low'], true);
+    }
+  } catch (err) {
+    addLog('warn', `Resync AppState kontak dilewati: ${err.message}`);
+  }
+
+  try {
+    const groups = await activeSock.groupFetchAllParticipating();
+    const extracted = [];
+    for (const meta of Object.values(groups)) {
+      if (Array.isArray(meta.participants)) {
+        for (const p of meta.participants) {
+          extracted.push({ id: p.id, phoneNumber: p.phoneNumber, name: p.name || '' });
+        }
+      }
+    }
+    if (extracted.length > 0) upsertContacts(extracted);
+  } catch {
+    // ignore
+  }
+
+  await new Promise((r) => setTimeout(r, 1500));
+  const items = getContactsList();
+  addLog('info', `Sinkronisasi kontak selesai: ${items.length} kontak tersedia.`);
+  return items;
 }
 
 async function reconnectBot() {
   clearReconnectTimer();
+  reconnectAttempt = 0;
   addLog('info', 'Memulai ulang koneksi WhatsApp...');
   if (activeSock) {
     try {
       activeSock.end(new Error('Manual reconnect'));
     } catch {
-      // ignore close errors
+      // ignore
     }
     activeSock = null;
   }
@@ -752,12 +1113,13 @@ async function reconnectBot() {
 
 async function resetSession() {
   clearReconnectTimer();
+  reconnectAttempt = 0;
   addLog('warn', 'Mereset sesi WhatsApp (auth_info) untuk scan QR ulang...');
   if (activeSock) {
     try {
       await activeSock.logout();
     } catch {
-      // ignore if already disconnected
+      // ignore
     }
     try {
       activeSock.end(new Error('Session reset'));
@@ -782,57 +1144,13 @@ function getBotState() {
   return botState;
 }
 
-async function syncContactsFromWhatsApp() {
-  if (!activeSock || botState.status !== 'connected') {
-    throw new Error('Bot belum terhubung ke WhatsApp.');
-  }
-
-  // 1. Reset versi sync regular_high & regular_low agar WhatsApp mengirim ulang snapshot nama kontak HP
-  try {
-    if (activeSock.authState?.keys?.set) {
-      await activeSock.authState.keys.set({
-        'app-state-sync-version': {
-          regular_high: null,
-          regular_low: null
-        }
-      });
-    }
-    if (typeof activeSock.resyncAppState === 'function') {
-      await activeSock.resyncAppState(['regular_high', 'regular_low'], true);
-    }
-  } catch (err) {
-    addLog('warn', `Resync AppState kontak dilewati: ${err.message}`);
-  }
-
-  // 2. Ekstrak nomor anggota dari seluruh grup yang diikuti
-  try {
-    const groups = await activeSock.groupFetchAllParticipating();
-    const extracted = [];
-    for (const meta of Object.values(groups)) {
-      if (Array.isArray(meta.participants)) {
-        for (const p of meta.participants) {
-          extracted.push({ id: p.id, phoneNumber: p.phoneNumber, name: p.name || '' });
-        }
-      }
-    }
-    if (extracted.length > 0) upsertContacts(extracted);
-  } catch {
-    // ignore group fetch error
-  }
-
-  // Beri jeda singkat agar event contacts.upsert dari resync sempat diproses
-  await new Promise((r) => setTimeout(r, 1500));
-  const items = getContactsList();
-  addLog('info', `Sinkronisasi kontak selesai: ${items.length} kontak tersedia.`);
-  return items;
-}
-
 module.exports = {
   startBot,
   reconnectBot,
   resetSession,
   sendManualMessage,
   sendBulkMessages,
+  cancelBroadcast,
   sendTestEmail,
   syncContactsFromWhatsApp,
   getContactsList,
@@ -841,6 +1159,14 @@ module.exports = {
   loadConfig,
   saveConfig,
   loadHistory,
+  toggleHistoryVerify,
   clearHistory,
+  getTransferStats,
+  loadSchedules,
+  saveSchedules,
+  loadAuditLogs,
+  addAuditLog,
+  exportBackupBundle,
+  restoreBackupBundle,
   getBotState
 };

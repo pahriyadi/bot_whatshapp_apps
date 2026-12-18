@@ -9,6 +9,7 @@ const {
   resetSession,
   sendManualMessage,
   sendBulkMessages,
+  cancelBroadcast,
   sendTestEmail,
   syncContactsFromWhatsApp,
   getContactsList,
@@ -17,7 +18,15 @@ const {
   loadConfig,
   saveConfig,
   loadHistory,
+  toggleHistoryVerify,
   clearHistory,
+  getTransferStats,
+  loadSchedules,
+  saveSchedules,
+  loadAuditLogs,
+  addAuditLog,
+  exportBackupBundle,
+  restoreBackupBundle,
   getBotState
 } = require('./src/bot');
 
@@ -35,7 +44,7 @@ app.use((req, res, next) => {
 });
 app.use(
   express.json({
-    limit: '3mb',
+    limit: '6mb',
     verify: (req, res, buf) => {
       req.rawBody = buf;
     }
@@ -115,22 +124,29 @@ function createSessionToken(user = {}) {
   return `${payload}.${sig}`;
 }
 
-function verifySessionToken(token) {
-  if (!token || typeof token !== 'string' || !token.includes('.')) return false;
+function getSessionUser(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
   const [payload, sig] = token.split('.');
-  if (!payload || !sig) return false;
+  if (!payload || !sig) return null;
   const expectedSig = crypto
     .createHmac('sha256', getSessionSecret())
     .update(payload)
     .digest('base64url');
-  if (!safeEqual(sig, expectedSig)) return false;
+  if (!safeEqual(sig, expectedSig)) return null;
 
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return typeof decoded.exp === 'number' && decoded.exp > Date.now();
+    if (typeof decoded.exp === 'number' && decoded.exp > Date.now()) {
+      return { email: decoded.email || 'admin-password', name: decoded.name || 'Admin' };
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function verifySessionToken(token) {
+  return Boolean(getSessionUser(token));
 }
 
 function parseCookies(req) {
@@ -164,7 +180,12 @@ function setSessionCookie(req, res, user = {}) {
 }
 
 function requireAuth(req, res, next) {
-  if (isAuthenticated(req)) return next();
+  const cookies = parseCookies(req);
+  const user = getSessionUser(cookies[COOKIE_NAME]);
+  if (user) {
+    req.adminUser = user;
+    return next();
+  }
   return res.status(401).json({ ok: false, error: 'Sesi login berakhir. Silakan login ulang.' });
 }
 
@@ -512,6 +533,7 @@ router.get('/auth/google/callback', async (req, res) => {
     }
 
     setSessionCookie(req, res, { email, name: profile.name || email });
+    addAuditLog({ adminEmail: email, ip: getClientIp(req), action: 'LOGIN_GOOGLE', detail: 'Berhasil login via Google' });
     return res.redirect(`${basePath}/`);
   } catch (err) {
     return loginFail(`Terjadi kesalahan saat login Google: ${err.message}`);
@@ -543,6 +565,7 @@ router.post('/api/login', (req, res) => {
 
   loginAttempts.delete(ip);
   setSessionCookie(req, res);
+  addAuditLog({ adminEmail: 'admin-password', ip, action: 'LOGIN_PASSWORD', detail: 'Berhasil login via password' });
   return res.json({ ok: true });
 });
 
@@ -565,7 +588,10 @@ router.get('/api/status', requireAuth, (req, res) => {
     userName: state.userName,
     groups: state.groups,
     logs: state.logs,
+    broadcast: state.broadcast,
     stats: state.stats,
+    transferStats: getTransferStats(),
+    adminEmail: req.adminUser?.email || 'admin',
     autoReplyPaused: Boolean(cfg.autoReplyPaused),
     enableTransferHistory: Boolean(cfg.enableTransferHistory),
     enableManualBroadcast: Boolean(cfg.enableManualBroadcast),
@@ -599,6 +625,12 @@ router.get('/api/config', requireAuth, (req, res) => {
       offHoursAction: cfg.offHoursAction,
       offHoursMessage: cfg.offHoursMessage,
       enableManualBroadcast: cfg.enableManualBroadcast,
+      maxBroadcastTargets: cfg.maxBroadcastTargets,
+      broadcastDelayMinMs: cfg.broadcastDelayMinMs,
+      broadcastDelayMaxMs: cfg.broadcastDelayMaxMs,
+      enablePersonalDmReply: cfg.enablePersonalDmReply,
+      dmWelcomeMessage: cfg.dmWelcomeMessage,
+      dmMenuItems: cfg.dmMenuItems,
       enableLogoutAlert: cfg.enableLogoutAlert,
       logoutAlertWebhookUrl: cfg.logoutAlertWebhookUrl,
       enableLogoutEmail: cfg.enableLogoutEmail,
@@ -667,6 +699,16 @@ router.post('/api/config', requireAuth, (req, res) => {
       offHoursAction: body.offHoursAction === 'ignore' ? 'ignore' : 'custom_reply',
       offHoursMessage: typeof body.offHoursMessage === 'string' ? body.offHoursMessage : current.offHoursMessage,
       enableManualBroadcast: body.enableManualBroadcast !== undefined ? Boolean(body.enableManualBroadcast) : current.enableManualBroadcast,
+      maxBroadcastTargets: body.maxBroadcastTargets !== undefined ? Math.max(0, Math.min(500, Number(body.maxBroadcastTargets) || 0)) : current.maxBroadcastTargets,
+      broadcastDelayMinMs: body.broadcastDelayMinMs !== undefined ? Math.max(500, Number(body.broadcastDelayMinMs) || 3000) : current.broadcastDelayMinMs,
+      broadcastDelayMaxMs: body.broadcastDelayMaxMs !== undefined ? Math.max(1000, Number(body.broadcastDelayMaxMs) || 7000) : current.broadcastDelayMaxMs,
+      enablePersonalDmReply: body.enablePersonalDmReply !== undefined ? Boolean(body.enablePersonalDmReply) : current.enablePersonalDmReply,
+      dmWelcomeMessage: typeof body.dmWelcomeMessage === 'string' ? body.dmWelcomeMessage : current.dmWelcomeMessage,
+      dmMenuItems: Array.isArray(body.dmMenuItems)
+        ? body.dmMenuItems
+            .map((m) => ({ keyword: String(m?.keyword || '').trim(), reply: String(m?.reply || '').trim() }))
+            .filter((m) => m.keyword && m.reply)
+        : current.dmMenuItems,
       enableLogoutAlert: body.enableLogoutAlert !== undefined ? Boolean(body.enableLogoutAlert) : current.enableLogoutAlert,
       logoutAlertWebhookUrl: typeof body.logoutAlertWebhookUrl === 'string' ? body.logoutAlertWebhookUrl.trim() : current.logoutAlertWebhookUrl,
       enableLogoutEmail: body.enableLogoutEmail !== undefined ? Boolean(body.enableLogoutEmail) : current.enableLogoutEmail,
@@ -689,6 +731,12 @@ router.post('/api/config', requireAuth, (req, res) => {
     }
 
     saveConfig(nextConfig);
+    addAuditLog({
+      adminEmail: req.adminUser?.email,
+      ip: getClientIp(req),
+      action: 'UPDATE_CONFIG',
+      detail: 'Memperbarui pengaturan bot'
+    });
 
     if (newAdminPassword && !(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim() !== '')) {
       setSessionCookie(req, res);
@@ -720,6 +768,12 @@ router.post('/api/bot/toggle-pause', requireAuth, (req, res) => {
   const current = loadConfig();
   const nextPaused = !current.autoReplyPaused;
   saveConfig({ ...current, autoReplyPaused: nextPaused });
+  addAuditLog({
+    adminEmail: req.adminUser?.email,
+    ip: getClientIp(req),
+    action: nextPaused ? 'PAUSE_BOT' : 'RESUME_BOT',
+    detail: nextPaused ? 'Menjeda auto-balas' : 'Mengaktifkan auto-balas'
+  });
   res.json({
     ok: true,
     autoReplyPaused: nextPaused,
@@ -757,15 +811,48 @@ router.post('/api/contacts/add', requireAuth, (req, res) => {
   return res.json({ ok: true, message: 'Kontak berhasil disimpan.', items: getContactsList() });
 });
 
+router.post('/api/bot/cancel-broadcast', requireAuth, (req, res) => {
+  const stopped = cancelBroadcast();
+  res.json({
+    ok: true,
+    stopped,
+    message: stopped ? 'Pengiriman massal sedang dibatalkan...' : 'Tidak ada pengiriman massal yang aktif.'
+  });
+});
+
 router.post('/api/bot/send-message', requireAuth, async (req, res) => {
   try {
     const cfg = loadConfig();
     if (!cfg.enableManualBroadcast) {
       return res.status(403).json({ ok: false, error: 'Fitur kirim pesan manual sedang dinonaktifkan di pengaturan.' });
     }
-    const { jid, targets, text } = req.body || {};
+    const { jid, targets, text, mediaDataUrl, mediaFilename } = req.body || {};
+
+    let media = null;
+    if (mediaDataUrl) {
+      const m = String(mediaDataUrl).match(/^data:([^;]*);base64,(.+)$/);
+      if (!m) {
+        return res.status(400).json({ ok: false, error: 'Format lampiran media tidak valid.' });
+      }
+      const buffer = Buffer.from(m[2], 'base64');
+      if (buffer.length > 3.5 * 1024 * 1024) {
+        return res.status(400).json({ ok: false, error: 'Ukuran lampiran maksimal 3,5 MB.' });
+      }
+      media = {
+        buffer,
+        mime: m[1] || 'application/octet-stream',
+        filename: String(mediaFilename || 'lampiran').trim()
+      };
+    }
+
     if (Array.isArray(targets)) {
-      const result = await sendBulkMessages(targets, text);
+      const result = await sendBulkMessages(targets, text, media);
+      addAuditLog({
+        adminEmail: req.adminUser?.email,
+        ip: getClientIp(req),
+        action: 'BROADCAST',
+        detail: `Terkirim ${result.sent}/${result.total} tujuan${media ? ' (dengan lampiran)' : ''}`
+      });
       const detail = result.errors && result.errors.length > 0 ? ` (${result.errors[0]})` : '';
       return res.json({
         ok: true,
@@ -792,9 +879,19 @@ router.get('/api/history', requireAuth, (req, res) => {
 router.get('/api/history/export', requireAuth, (req, res) => {
   const items = loadHistory();
   const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
-  const header = ['Waktu', 'Nama Grup', 'Nama Pengirim', 'Nomor WA', 'Keterangan', 'Caption / Pesan'];
+  const header = ['Waktu', 'Nama Grup', 'Nama Pengirim', 'Nomor WA', 'Kategori', 'Status Verifikasi', 'Diverifikasi Oleh', 'Keterangan', 'Caption / Pesan'];
   const rows = items.map((item) =>
-    [item.waktu, item.groupName, item.senderName, item.senderNumber, item.reason, item.caption]
+    [
+      item.waktu,
+      item.groupName,
+      item.senderName,
+      item.senderNumber,
+      item.category || 'Umum',
+      item.verified ? 'Sudah Dicatat' : 'Belum Dicek',
+      item.verifiedBy || '',
+      item.reason,
+      item.caption
+    ]
       .map(csvEscape)
       .join(',')
   );
@@ -804,17 +901,117 @@ router.get('/api/history/export', requireAuth, (req, res) => {
   res.send(csv);
 });
 
+router.post('/api/history/toggle-verify', requireAuth, (req, res) => {
+  const id = String(req.body?.id || '').trim();
+  const updated = toggleHistoryVerify(id, req.adminUser?.email || 'Admin');
+  if (!updated) {
+    return res.status(404).json({ ok: false, error: 'Data riwayat tidak ditemukan.' });
+  }
+  return res.json({ ok: true, item: updated });
+});
+
 router.post('/api/history/clear', requireAuth, (req, res) => {
   clearHistory();
+  addAuditLog({
+    adminEmail: req.adminUser?.email,
+    ip: getClientIp(req),
+    action: 'CLEAR_HISTORY',
+    detail: 'Menghapus seluruh riwayat bukti transfer'
+  });
   res.json({ ok: true, message: 'Riwayat bukti transfer berhasil dihapus.' });
 });
 
+// Jadwal Pesan Terjadwal
+router.get('/api/schedules', requireAuth, (req, res) => {
+  res.json({ ok: true, items: loadSchedules() });
+});
+
+router.post('/api/schedules', requireAuth, (req, res) => {
+  const { name, targets, text, scheduledAt, repeat } = req.body || {};
+  if (!scheduledAt || !String(text || '').trim() || !Array.isArray(targets) || targets.length === 0) {
+    return res.status(400).json({ ok: false, error: 'Nama jadwal, waktu kirim, tujuan, dan isi pesan wajib diisi.' });
+  }
+  const items = loadSchedules();
+  const next = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: String(name || 'Pengumuman Terjadwal').trim(),
+    targets,
+    text: String(text).trim(),
+    scheduledAt: String(scheduledAt).trim(),
+    repeat: ['once', 'daily', 'weekly'].includes(repeat) ? repeat : 'once',
+    enabled: true,
+    lastRunKey: null,
+    lastRunAt: ''
+  };
+  items.unshift(next);
+  saveSchedules(items);
+  addAuditLog({
+    adminEmail: req.adminUser?.email,
+    ip: getClientIp(req),
+    action: 'ADD_SCHEDULE',
+    detail: `Menambah jadwal "${next.name}" (${next.scheduledAt})`
+  });
+  return res.json({ ok: true, items, message: 'Jadwal pesan berhasil ditambahkan.' });
+});
+
+router.post('/api/schedules/toggle', requireAuth, (req, res) => {
+  const id = String(req.body?.id || '').trim();
+  const items = loadSchedules();
+  const idx = items.findIndex((s) => s.id === id);
+  if (idx === -1) return res.status(404).json({ ok: false, error: 'Jadwal tidak ditemukan.' });
+  items[idx].enabled = !Boolean(items[idx].enabled);
+  saveSchedules(items);
+  return res.json({ ok: true, items });
+});
+
+router.post('/api/schedules/delete', requireAuth, (req, res) => {
+  const id = String(req.body?.id || '').trim();
+  const items = loadSchedules().filter((s) => s.id !== id);
+  saveSchedules(items);
+  return res.json({ ok: true, items, message: 'Jadwal dihapus.' });
+});
+
+// Audit Log & Backup/Restore
+router.get('/api/audit', requireAuth, (req, res) => {
+  res.json({ ok: true, items: loadAuditLogs() });
+});
+
+router.get('/api/backup/download', requireAuth, (req, res) => {
+  const bundle = exportBackupBundle();
+  addAuditLog({
+    adminEmail: req.adminUser?.email,
+    ip: getClientIp(req),
+    action: 'BACKUP_DOWNLOAD',
+    detail: 'Mengunduh backup konfigurasi, riwayat, kontak, dan jadwal'
+  });
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="backup_bot_wa_baznas.json"');
+  res.send(JSON.stringify(bundle, null, 2));
+});
+
+router.post('/api/backup/restore', requireAuth, (req, res) => {
+  try {
+    restoreBackupBundle(req.body?.bundle);
+    addAuditLog({
+      adminEmail: req.adminUser?.email,
+      ip: getClientIp(req),
+      action: 'BACKUP_RESTORE',
+      detail: 'Memulihkan data dari file backup'
+    });
+    return res.json({ ok: true, message: 'Backup berhasil dipulihkan! Halaman akan dimuat ulang.' });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
 router.post('/api/bot/reconnect', requireAuth, async (req, res) => {
+  addAuditLog({ adminEmail: req.adminUser?.email, ip: getClientIp(req), action: 'RECONNECT', detail: 'Memulai ulang koneksi WhatsApp' });
   await reconnectBot();
   res.json({ ok: true, message: 'Bot sedang menyambung ulang.' });
 });
 
 router.post('/api/bot/reset-session', requireAuth, async (req, res) => {
+  addAuditLog({ adminEmail: req.adminUser?.email, ip: getClientIp(req), action: 'RESET_SESSION', detail: 'Mereset sesi QR WhatsApp' });
   await resetSession();
   res.json({ ok: true, message: 'Sesi dihapus. Silakan scan QR Code baru.' });
 });

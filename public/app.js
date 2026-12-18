@@ -9,6 +9,8 @@ const navRiwayat = document.getElementById('navRiwayat');
 const navBroadcast = document.getElementById('navBroadcast');
 const exportCsvLink = document.getElementById('exportCsvLink');
 if (exportCsvLink) exportCsvLink.href = `${API_BASE}api/history/export`;
+const downloadBackupLink = document.getElementById('downloadBackupLink');
+if (downloadBackupLink) downloadBackupLink.href = `${API_BASE}api/backup/download`;
 
 const statusBadge = document.getElementById('statusBadge');
 const pauseBadge = document.getElementById('pauseBadge');
@@ -37,8 +39,25 @@ const newContactName = document.getElementById('newContactName');
 const newContactNumber = document.getElementById('newContactNumber');
 const addContactBtn = document.getElementById('addContactBtn');
 const broadcastText = document.getElementById('broadcastText');
+const broadcastMediaInput = document.getElementById('broadcastMediaInput');
+const cancelBroadcastBtn = document.getElementById('cancelBroadcastBtn');
 const broadcastAlert = document.getElementById('broadcastAlert');
 const broadcastBtn = document.getElementById('broadcastBtn');
+
+const addDmMenuBtn = document.getElementById('addDmMenuBtn');
+const dmMenuList = document.getElementById('dmMenuList');
+
+const scheduleNameInput = document.getElementById('scheduleName');
+const scheduleAtInput = document.getElementById('scheduleAt');
+const scheduleRepeatSelect = document.getElementById('scheduleRepeat');
+const saveScheduleBtn = document.getElementById('saveScheduleBtn');
+const scheduleList = document.getElementById('scheduleList');
+
+const restoreFileInput = document.getElementById('restoreFileInput');
+const restoreBackupBtn = document.getElementById('restoreBackupBtn');
+const backupAlert = document.getElementById('backupAlert');
+const auditTableBody = document.getElementById('auditTableBody');
+const refreshAuditBtn = document.getElementById('refreshAuditBtn');
 
 const historyCard = document.getElementById('historyCard');
 const historyTableBody = document.getElementById('historyTableBody');
@@ -142,6 +161,22 @@ function renderStatus(data) {
 
   uptimeText.textContent = formatUptime(data.uptimeSeconds);
   repliesCount.textContent = String(data.stats?.repliesSent ?? 0);
+
+  if (data.transferStats) {
+    document.getElementById('statToday').textContent = String(data.transferStats.todayCount ?? 0);
+    document.getElementById('statUnverified').textContent = String(data.transferStats.unverifiedCount ?? 0);
+    document.getElementById('histTotal').textContent = String(data.transferStats.total ?? 0);
+    document.getElementById('histWeek').textContent = String(data.transferStats.weekCount ?? 0);
+    document.getElementById('histVerified').textContent = String(data.transferStats.verifiedCount ?? 0);
+    document.getElementById('histUnverified').textContent = String(data.transferStats.unverifiedCount ?? 0);
+  }
+
+  if (data.broadcast && data.broadcast.running) {
+    cancelBroadcastBtn.style.display = 'inline-flex';
+    broadcastCountBadge.textContent = `Mengirim ${data.broadcast.sent}/${data.broadcast.total}...`;
+  } else {
+    cancelBroadcastBtn.style.display = 'none';
+  }
 
   if (data.phoneNumber) {
     waAccount.textContent = `${data.userName || 'WhatsApp'} (${data.phoneNumber})`;
@@ -349,11 +384,12 @@ function renderHistoryTable() {
       String(item.groupName || '').toLowerCase().includes(q) ||
       String(item.senderName || '').toLowerCase().includes(q) ||
       String(item.senderNumber || '').toLowerCase().includes(q) ||
+      String(item.category || '').toLowerCase().includes(q) ||
       String(item.caption || '').toLowerCase().includes(q)
   );
 
   if (filtered.length === 0) {
-    historyTableBody.innerHTML = `<tr><td colspan="5" class="brand-sub">Belum ada riwayat transfer yang cocok.</td></tr>`;
+    historyTableBody.innerHTML = `<tr><td colspan="6" class="brand-sub">Belum ada riwayat transfer yang cocok.</td></tr>`;
     return;
   }
 
@@ -365,13 +401,39 @@ function renderHistoryTable() {
         <td>${escapeHtml(item.waktu)}</td>
         <td>${escapeHtml(item.groupName)}</td>
         <td><strong>${escapeHtml(item.senderName)}</strong><br><span class="brand-sub">${escapeHtml(item.senderNumber)}</span></td>
-        <td>${escapeHtml(item.reason)}</td>
+        <td><span class="badge badge-info">${escapeHtml(item.category || 'Umum')}</span></td>
         <td>${escapeHtml(item.caption || '-')}</td>
+        <td>
+          <button type="button" class="btn verify-history-btn ${item.verified ? 'btn-primary' : ''}" data-id="${escapeHtml(item.id)}" style="padding: 4px 9px; font-size: 0.78rem;">
+            ${item.verified ? 'Sudah Dicatat' : 'Belum Dicek'}
+          </button>
+          ${item.verifiedBy ? `<div class="brand-sub">${escapeHtml(item.verifiedBy)}</div>` : ''}
+        </td>
       </tr>
     `
     )
     .join('');
 }
+
+historyTableBody.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.verify-history-btn');
+  if (!btn) return;
+  const id = btn.getAttribute('data-id');
+  btn.disabled = true;
+  try {
+    await apiFetch('api/history/toggle-verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    await fetchHistory();
+    fetchStatus();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 async function fetchHistory() {
   try {
@@ -401,18 +463,38 @@ function addGroupTemplateRow(groupKeyword = '', replyText = '') {
 
 addTemplateBtn.addEventListener('click', () => addGroupTemplateRow('', ''));
 
+function addDmMenuRow(keyword = '', reply = '') {
+  const row = document.createElement('div');
+  row.className = 'template-row';
+  row.innerHTML = `
+    <div class="template-row-top">
+      <input type="text" class="dm-keyword" placeholder="Kata kunci / angka (misal: 1)" value="${escapeHtml(keyword)}" />
+      <button type="button" class="btn btn-danger dm-remove">Hapus</button>
+    </div>
+    <textarea class="dm-reply" rows="3" placeholder="Balasan menu DM...">${escapeHtml(reply)}</textarea>
+  `;
+  row.querySelector('.dm-remove').addEventListener('click', () => row.remove());
+  dmMenuList.appendChild(row);
+}
+
+addDmMenuBtn.addEventListener('click', () => addDmMenuRow('', ''));
+
 function syncFeatureVisibility() {
   document.getElementById('groupTemplatesBody').style.display =
     document.getElementById('enablePerGroupTemplates').checked ? 'block' : 'none';
   document.getElementById('workingHoursBody').style.display =
     document.getElementById('enableWorkingHours').checked ? 'block' : 'none';
+  document.getElementById('broadcastSafetyBody').style.display =
+    document.getElementById('enableManualBroadcast').checked ? 'block' : 'none';
+  document.getElementById('dmReplyBody').style.display =
+    document.getElementById('enablePersonalDmReply').checked ? 'block' : 'none';
   document.getElementById('logoutEmailBody').style.display =
     document.getElementById('enableLogoutEmail').checked ? 'block' : 'none';
   document.getElementById('logoutAlertBody').style.display =
     document.getElementById('enableLogoutAlert').checked ? 'block' : 'none';
 }
 
-['enablePerGroupTemplates', 'enableWorkingHours', 'enableLogoutEmail', 'enableLogoutAlert'].forEach((id) => {
+['enablePerGroupTemplates', 'enableWorkingHours', 'enableManualBroadcast', 'enablePersonalDmReply', 'enableLogoutEmail', 'enableLogoutAlert'].forEach((id) => {
   document.getElementById(id).addEventListener('change', syncFeatureVisibility);
 });
 
@@ -533,6 +615,16 @@ async function loadConfigForm() {
 
     document.getElementById('enableTransferHistory').checked = config.enableTransferHistory !== false;
     document.getElementById('enableManualBroadcast').checked = config.enableManualBroadcast !== false;
+    document.getElementById('maxBroadcastTargets').value = config.maxBroadcastTargets ?? 50;
+    document.getElementById('broadcastDelayMinMs').value = config.broadcastDelayMinMs ?? 3000;
+    document.getElementById('broadcastDelayMaxMs').value = config.broadcastDelayMaxMs ?? 7000;
+
+    document.getElementById('enablePersonalDmReply').checked = Boolean(config.enablePersonalDmReply);
+    document.getElementById('dmWelcomeMessage').value = config.dmWelcomeMessage || '';
+    dmMenuList.innerHTML = '';
+    for (const item of config.dmMenuItems || []) {
+      addDmMenuRow(item.keyword, item.reply);
+    }
     document.getElementById('enableLogoutEmail').checked = Boolean(config.enableLogoutEmail);
     document.getElementById('logoutAlertEmailTo').value = config.logoutAlertEmailTo || '';
     document.getElementById('smtpHost').value = config.smtpHost || 'mail.baznassumbawa.id';
@@ -604,6 +696,13 @@ configForm.addEventListener('submit', async (e) => {
     const workingDays = Array.from(document.querySelectorAll('#workingDaysGroup input[type="checkbox"]:checked'))
       .map((cb) => Number(cb.value));
 
+    const dmMenuItems = Array.from(dmMenuList.querySelectorAll('.template-row'))
+      .map((row) => ({
+        keyword: row.querySelector('.dm-keyword').value.trim(),
+        reply: row.querySelector('.dm-reply').value.trim()
+      }))
+      .filter((m) => m.keyword && m.reply);
+
     const payload = {
       targetGroupNames,
       kataKunci,
@@ -622,6 +721,12 @@ configForm.addEventListener('submit', async (e) => {
       offHoursMessage: document.getElementById('offHoursMessage').value,
       enableTransferHistory: document.getElementById('enableTransferHistory').checked,
       enableManualBroadcast: document.getElementById('enableManualBroadcast').checked,
+      maxBroadcastTargets: Number(document.getElementById('maxBroadcastTargets').value) || 0,
+      broadcastDelayMinMs: Number(document.getElementById('broadcastDelayMinMs').value) || 3000,
+      broadcastDelayMaxMs: Number(document.getElementById('broadcastDelayMaxMs').value) || 7000,
+      enablePersonalDmReply: document.getElementById('enablePersonalDmReply').checked,
+      dmWelcomeMessage: document.getElementById('dmWelcomeMessage').value,
+      dmMenuItems,
       enableLogoutEmail: document.getElementById('enableLogoutEmail').checked,
       logoutAlertEmailTo: document.getElementById('logoutAlertEmailTo').value.trim(),
       smtpHost: document.getElementById('smtpHost').value.trim() || 'mail.baznassumbawa.id',
@@ -688,15 +793,29 @@ broadcastForm.addEventListener('submit', async (e) => {
   broadcastBtn.disabled = true;
   broadcastBtn.textContent = `Mengirim (${targets.length} tujuan)...`;
   try {
+    let mediaDataUrl = null;
+    let mediaFilename = null;
+    const file = broadcastMediaInput.files && broadcastMediaInput.files[0];
+    if (file) {
+      if (file.size > 3.5 * 1024 * 1024) {
+        throw new Error('Ukuran lampiran maksimal 3,5 MB.');
+      }
+      mediaDataUrl = await readFileAsDataUrl(file);
+      mediaFilename = file.name;
+    }
+
     const res = await apiFetch('api/bot/send-message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         targets,
-        text: broadcastText.value
+        text: broadcastText.value,
+        mediaDataUrl,
+        mediaFilename
       })
     });
     broadcastText.value = '';
+    broadcastMediaInput.value = '';
     broadcastAlert.textContent = res.message || 'Pesan terkirim.';
     broadcastAlert.className = 'alert show alert-success';
     fetchStatus();
@@ -706,6 +825,155 @@ broadcastForm.addEventListener('submit', async (e) => {
   } finally {
     broadcastBtn.disabled = false;
     broadcastBtn.textContent = 'Kirim Pesan Sekarang';
+  }
+});
+
+cancelBroadcastBtn.addEventListener('click', async () => {
+  cancelBroadcastBtn.disabled = true;
+  try {
+    const res = await apiFetch('api/bot/cancel-broadcast', { method: 'POST' });
+    broadcastAlert.textContent = res.message;
+    broadcastAlert.className = 'alert show alert-success';
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    cancelBroadcastBtn.disabled = false;
+  }
+});
+
+// --- Jadwal Pesan ---
+function renderSchedules(items = []) {
+  if (items.length === 0) {
+    scheduleList.innerHTML = `<div class="group-row"><span class="brand-sub">Belum ada pesan terjadwal.</span></div>`;
+    return;
+  }
+  scheduleList.innerHTML = items
+    .map(
+      (s) => `
+      <div class="group-row">
+        <div>
+          <strong>${escapeHtml(s.name)}</strong> (${escapeHtml(s.repeat)}) — <code>${escapeHtml(s.scheduledAt)}</code>
+          <div class="brand-sub">${(s.targets || []).length} tujuan ${s.lastRunAt ? `| Terakhir jalan: ${escapeHtml(s.lastRunAt)}` : ''}</div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn sched-toggle-btn" data-id="${escapeHtml(s.id)}">${s.enabled ? 'Aktif' : 'Nonaktif'}</button>
+          <button type="button" class="btn btn-danger sched-del-btn" data-id="${escapeHtml(s.id)}">Hapus</button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+async function fetchSchedules() {
+  try {
+    const res = await apiFetch('api/schedules');
+    renderSchedules(res.items || []);
+  } catch {
+    // ignore
+  }
+}
+
+saveScheduleBtn.addEventListener('click', async () => {
+  const manualList = (broadcastManualNumbers.value || '').split(/[,\r\n]+/).map((s) => s.trim()).filter(Boolean);
+  const targets = [...selectedBroadcastJids, ...manualList];
+  try {
+    const res = await apiFetch('api/schedules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: scheduleNameInput.value.trim(),
+        scheduledAt: scheduleAtInput.value,
+        repeat: scheduleRepeatSelect.value,
+        targets,
+        text: broadcastText.value
+      })
+    });
+    scheduleNameInput.value = '';
+    renderSchedules(res.items || []);
+    broadcastAlert.textContent = res.message;
+    broadcastAlert.className = 'alert show alert-success';
+  } catch (err) {
+    broadcastAlert.textContent = err.message;
+    broadcastAlert.className = 'alert show alert-error';
+  }
+});
+
+scheduleList.addEventListener('click', async (e) => {
+  const tBtn = e.target.closest('.sched-toggle-btn');
+  const dBtn = e.target.closest('.sched-del-btn');
+  if (tBtn) {
+    const res = await apiFetch('api/schedules/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: tBtn.getAttribute('data-id') })
+    });
+    renderSchedules(res.items || []);
+  } else if (dBtn) {
+    const res = await apiFetch('api/schedules/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: dBtn.getAttribute('data-id') })
+    });
+    renderSchedules(res.items || []);
+  }
+});
+
+// --- Audit & Backup ---
+async function fetchAuditLogs() {
+  try {
+    const res = await apiFetch('api/audit');
+    const items = Array.isArray(res.items) ? res.items : [];
+    if (items.length === 0) {
+      auditTableBody.innerHTML = `<tr><td colspan="5" class="brand-sub">Belum ada aktivitas admin tercatat.</td></tr>`;
+      return;
+    }
+    auditTableBody.innerHTML = items
+      .slice(0, 100)
+      .map(
+        (a) => `
+        <tr>
+          <td>${escapeHtml(a.waktu)}</td>
+          <td>${escapeHtml(a.adminEmail)}</td>
+          <td><code>${escapeHtml(a.ip)}</code></td>
+          <td><span class="badge badge-info">${escapeHtml(a.action)}</span></td>
+          <td>${escapeHtml(a.detail)}</td>
+        </tr>
+      `
+      )
+      .join('');
+  } catch {
+    // ignore
+  }
+}
+
+refreshAuditBtn.addEventListener('click', fetchAuditLogs);
+
+restoreBackupBtn.addEventListener('click', async () => {
+  const file = restoreFileInput.files && restoreFileInput.files[0];
+  if (!file) {
+    backupAlert.textContent = 'Pilih file backup (.json) terlebih dahulu.';
+    backupAlert.className = 'alert show alert-error';
+    return;
+  }
+  if (!confirm('Restore akan menimpa pengaturan, riwayat, kontak, dan jadwal saat ini. Lanjutkan?')) return;
+  restoreBackupBtn.disabled = true;
+  try {
+    const text = await file.text();
+    const bundle = JSON.parse(text);
+    const res = await apiFetch('api/backup/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bundle })
+    });
+    backupAlert.textContent = res.message;
+    backupAlert.className = 'alert show alert-success';
+    setTimeout(() => window.location.reload(), 1200);
+  } catch (err) {
+    backupAlert.textContent = err.message;
+    backupAlert.className = 'alert show alert-error';
+  } finally {
+    restoreBackupBtn.disabled = false;
   }
 });
 
@@ -866,4 +1134,6 @@ resetBrandingBtn.addEventListener('click', async () => {
 loadConfigForm();
 fetchStatus();
 fetchContacts();
+fetchSchedules();
+fetchAuditLogs();
 setInterval(fetchStatus, 3000);

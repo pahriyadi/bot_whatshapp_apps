@@ -22,6 +22,7 @@
       <button type="button" class="nav-item" data-tab="tab-fitur">Fitur &amp; Jadwal</button>
       <button type="button" class="nav-item" data-tab="tab-riwayat" id="navRiwayat">Riwayat Transfer</button>
       <button type="button" class="nav-item" data-tab="tab-broadcast" id="navBroadcast">Kirim Pesan</button>
+      <button type="button" class="nav-item" data-tab="tab-audit">Audit &amp; Backup</button>
     </aside>
 
     <div class="main-area">
@@ -63,6 +64,14 @@
               <div class="stat-item">
                 <div class="stat-label">Balasan Terkirim</div>
                 <div class="stat-value" id="repliesCount">0</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-label">Transfer Hari Ini</div>
+                <div class="stat-value" id="statToday">0</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-label">Belum Dicek Admin</div>
+                <div class="stat-value" id="statUnverified">0</div>
               </div>
             </div>
           </section>
@@ -223,8 +232,41 @@
                 <div class="feature-box-head">
                   <label class="checkbox-row" style="margin: 0; font-weight: 600;">
                     <input type="checkbox" id="enableManualBroadcast" />
-                    Aktifkan Form Kirim Pengumuman / Test ke Grup
+                    Aktifkan Form Kirim Pengumuman / Broadcast
                   </label>
+                </div>
+                <div class="feature-box-body" id="broadcastSafetyBody">
+                  <div class="inline-grid">
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label for="maxBroadcastTargets">Batas Maksimal Penerima per Sesi (0 = tanpa batas)</label>
+                      <input type="number" id="maxBroadcastTargets" min="0" max="500" value="50" />
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label for="broadcastDelayMinMs">Jeda Acak Aman (ms: Min - Max)</label>
+                      <div style="display: flex; gap: 6px;">
+                        <input type="number" id="broadcastDelayMinMs" min="500" value="3000" />
+                        <input type="number" id="broadcastDelayMaxMs" min="1000" value="7000" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="feature-box">
+                <div class="feature-box-head">
+                  <label class="checkbox-row" style="margin: 0; font-weight: 600;">
+                    <input type="checkbox" id="enablePersonalDmReply" />
+                    Aktifkan Auto-Balas Chat Pribadi (DM / Japri) Menu ZIS
+                  </label>
+                  <button type="button" class="btn" id="addDmMenuBtn">+ Tambah Menu</button>
+                </div>
+                <div class="feature-box-body" id="dmReplyBody">
+                  <div class="form-group">
+                    <label for="dmWelcomeMessage">Pesan Pembuka Menu DM</label>
+                    <textarea id="dmWelcomeMessage" rows="4"></textarea>
+                  </div>
+                  <div id="dmMenuList"></div>
+                  <div class="form-hint">Jika pengirim mengetik kata kunci (misal <code>1</code>, <code>2</code>, <code>3</code>), bot membalas sesuai menu di atas.</div>
                 </div>
               </div>
 
@@ -338,11 +380,17 @@
             <h2>
               Riwayat Bukti Transfer Masuk
               <span class="actions">
-                <input type="text" id="historySearchInput" placeholder="Cari pengirim / grup..." style="width: 210px; padding: 6px 10px;" />
+                <input type="text" id="historySearchInput" placeholder="Cari pengirim / grup / kategori..." style="width: 220px; padding: 6px 10px;" />
                 <a href="api/history/export" id="exportCsvLink" class="btn" style="text-decoration: none;">Download CSV</a>
                 <button type="button" class="btn btn-danger" id="clearHistoryBtn">Hapus Riwayat</button>
               </span>
             </h2>
+            <div class="info-grid" style="grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px;">
+              <div class="stat-item"><div class="stat-label">Total Tercatat</div><div class="stat-value" id="histTotal">0</div></div>
+              <div class="stat-item"><div class="stat-label">7 Hari Terakhir</div><div class="stat-value" id="histWeek">0</div></div>
+              <div class="stat-item"><div class="stat-label">Sudah Dicatat</div><div class="stat-value" id="histVerified">0</div></div>
+              <div class="stat-item"><div class="stat-label">Belum Dicek</div><div class="stat-value" id="histUnverified">0</div></div>
+            </div>
             <div class="table-wrap" style="max-height: 520px;">
               <table class="data-table">
                 <thead>
@@ -350,24 +398,28 @@
                     <th>Waktu</th>
                     <th>Grup</th>
                     <th>Pengirim</th>
-                    <th>Keterangan</th>
+                    <th>Kategori</th>
                     <th>Caption / Pesan</th>
+                    <th>Status Admin</th>
                   </tr>
                 </thead>
                 <tbody id="historyTableBody">
-                  <tr><td colspan="5" class="brand-sub">Belum ada riwayat transfer tercatat.</td></tr>
+                  <tr><td colspan="6" class="brand-sub">Belum ada riwayat transfer tercatat.</td></tr>
                 </tbody>
               </table>
             </div>
           </section>
         </div>
 
-        <!-- TAB 5: KIRIM PESAN MANUAL (GRUP & PERSONAL) -->
+        <!-- TAB 5: KIRIM PESAN MANUAL & TERJADWAL -->
         <div class="tab-panel" id="tab-broadcast">
           <section class="card col-12" id="broadcastSection">
             <h2>
               Kirim Pengumuman / Pesan Massal (Grup &amp; Personal)
-              <span class="badge badge-info" id="broadcastCountBadge">0 tujuan dipilih</span>
+              <span class="actions">
+                <span class="badge badge-info" id="broadcastCountBadge">0 tujuan dipilih</span>
+                <button type="button" class="btn btn-danger" id="cancelBroadcastBtn" style="display: none;">Batalkan Pengiriman</button>
+              </span>
             </h2>
             <div id="broadcastAlert" class="alert"></div>
             <form id="broadcastForm">
@@ -410,17 +462,93 @@
 
               <div class="form-group">
                 <label for="broadcastManualNumbers">Atau Masukkan Banyak Nomor HP Manual (1 per baris / pisah koma)</label>
-                <textarea id="broadcastManualNumbers" rows="3" placeholder="081234567890&#10;6285212345678"></textarea>
-                <div class="form-hint">Format otomatis dikenali (<code>08...</code> atau <code>628...</code>). Pengiriman massal diberi jeda aman 1,5 detik per pesan.</div>
+                <textarea id="broadcastManualNumbers" rows="2" placeholder="081234567890&#10;6285212345678"></textarea>
+                <div class="form-hint">Format otomatis dikenali (<code>08...</code> atau <code>628...</code>). Pengiriman massal memakai jeda acak aman (3–7 detik).</div>
               </div>
 
               <div class="form-group">
-                <label for="broadcastText">Isi Pesan</label>
-                <textarea id="broadcastText" rows="5" placeholder="Assalamu'alaikum {nama}, berikut informasi dari BAZNAS..." required></textarea>
+                <label for="broadcastMediaInput">Lampiran Gambar / Poster / PDF (Opsional, maks 3,5 MB)</label>
+                <input type="file" id="broadcastMediaInput" accept="image/*,.pdf" />
+              </div>
+
+              <div class="form-group">
+                <label for="broadcastText">Isi Pesan / Caption</label>
+                <textarea id="broadcastText" rows="4" placeholder="Assalamu'alaikum {nama}, berikut informasi dari BAZNAS..."></textarea>
                 <div class="form-hint">Bisa gunakan <code>{nama}</code> untuk menyapa nama kontak/grup secara otomatis.</div>
               </div>
-              <button type="submit" class="btn btn-primary" id="broadcastBtn">Kirim Pesan Sekarang</button>
+              <div class="actions">
+                <button type="submit" class="btn btn-primary" id="broadcastBtn">Kirim Pesan Sekarang</button>
+              </div>
             </form>
+
+            <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border);">
+              <h2 style="font-size: 0.98rem;">Jadwalkan Pengiriman Otomatis (WITA)</h2>
+              <div class="inline-grid" style="margin-bottom: 10px;">
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label for="scheduleName">Nama Jadwal</label>
+                  <input type="text" id="scheduleName" placeholder="Misal: Pengingat Infak Jumat" />
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label for="scheduleAt">Waktu Kirim (WITA)</label>
+                  <input type="datetime-local" id="scheduleAt" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:8px;" />
+                </div>
+              </div>
+              <div class="inline-grid" style="margin-bottom: 10px;">
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label for="scheduleRepeat">Pengulangan</label>
+                  <select id="scheduleRepeat">
+                    <option value="once">Sekali saja</option>
+                    <option value="daily">Setiap hari (jam sama)</option>
+                    <option value="weekly">Setiap minggu (hari &amp; jam sama)</option>
+                  </select>
+                </div>
+                <div style="display: flex; align-items: flex-end;">
+                  <button type="button" class="btn" id="saveScheduleBtn">Simpan Jadwal (Pakai Tujuan &amp; Pesan di Atas)</button>
+                </div>
+              </div>
+              <div class="group-list" id="scheduleList" style="max-height: 220px;">
+                <div class="group-row"><span class="brand-sub">Belum ada pesan terjadwal.</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- TAB 6: AUDIT LOG & BACKUP -->
+        <div class="tab-panel" id="tab-audit">
+          <section class="card col-12">
+            <h2>
+              Backup &amp; Restore Data Sistem
+              <a href="api/backup/download" id="downloadBackupLink" class="btn btn-primary" style="text-decoration: none;">Download Backup (.json)</a>
+            </h2>
+            <p class="brand-sub" style="margin-bottom: 12px;">Backup mencakup pengaturan (tanpa password), riwayat transfer, kontak tersinkron, dan jadwal pesan.</p>
+            <div id="backupAlert" class="alert"></div>
+            <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+              <input type="file" id="restoreFileInput" accept=".json,application/json" />
+              <button type="button" class="btn btn-warn" id="restoreBackupBtn">Restore dari File Backup</button>
+            </div>
+          </section>
+
+          <section class="card col-12">
+            <h2>
+              Audit Log Aktivitas Admin
+              <button type="button" class="btn" id="refreshAuditBtn">Muat Ulang</button>
+            </h2>
+            <div class="table-wrap" style="max-height: 440px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>Admin</th>
+                    <th>IP</th>
+                    <th>Aksi</th>
+                    <th>Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody id="auditTableBody">
+                  <tr><td colspan="5" class="brand-sub">Memuat log audit...</td></tr>
+                </tbody>
+              </table>
+            </div>
           </section>
         </div>
       </main>
