@@ -648,14 +648,10 @@ function clearReconnectTimer() {
 
 async function handlePersonalDmMessage(sock, msg, config, textMsg) {
   const remoteJid = msg.key.remoteJid || '';
-  if (!remoteJid.endsWith('@s.whatsapp.net')) return;
+  if (!remoteJid.endsWith('@s.whatsapp.net') && !remoteJid.endsWith('@lid')) return;
 
   const trimmed = String(textMsg || '').trim().toLowerCase();
   if (!trimmed) return;
-
-  const nowMs = Date.now();
-  const prevMs = lastDmReplyPerSender.get(remoteJid) || 0;
-  if (nowMs - prevMs < 10 * 1000) return;
 
   const senderName = msg.pushName || 'Bapak/Ibu';
   const menuItems = Array.isArray(config.dmMenuItems) ? config.dmMenuItems : [];
@@ -663,13 +659,20 @@ async function handlePersonalDmMessage(sock, msg, config, textMsg) {
     (m) => m && m.keyword && trimmed === String(m.keyword).trim().toLowerCase()
   );
 
+  const nowMs = Date.now();
+  const prevMs = lastDmReplyPerSender.get(remoteJid) || 0;
+  // Jika cocok menu angka (1/2/3/4), jeda minimal hanya 2 detik; jika pesan pembuka, jeda 5 menit
+  const minCooldownMs = matchedItem ? 2000 : 5 * 60 * 1000;
+  if (nowMs - prevMs < minCooldownMs) return;
+
   const rawReply = matchedItem ? matchedItem.reply : config.dmWelcomeMessage;
   if (!rawReply) return;
 
   const replyText = applyTemplateVariables(rawReply, { senderName, groupName: '' });
   lastDmReplyPerSender.set(remoteJid, nowMs);
   await sock.sendMessage(remoteJid, { text: replyText }, { quoted: msg });
-  addLog('info', `Auto-balas chat pribadi ke ${senderName} (${remoteJid.split('@')[0]}).`);
+  const displayJid = (msg.key.remoteJidAlt || remoteJid).split('@')[0];
+  addLog('info', `Auto-balas DM (${matchedItem ? 'Menu ' + matchedItem.keyword : 'Pembuka'}) ke ${senderName} (${displayJid}).`);
 }
 
 async function startBot() {
@@ -814,8 +817,8 @@ async function startBot() {
 
           const textMsg = content.conversation || content.extendedTextMessage?.text || '';
 
-          // Chat Pribadi (DM) jika diaktifkan
-          if (remoteJid.endsWith('@s.whatsapp.net')) {
+          // Chat Pribadi (DM) jika diaktifkan (mendukung @s.whatsapp.net maupun @lid di Baileys v7)
+          if (remoteJid.endsWith('@s.whatsapp.net') || remoteJid.endsWith('@lid')) {
             if (latestConfig.enablePersonalDmReply) {
               await handlePersonalDmMessage(sock, msg, latestConfig, textMsg);
             }
