@@ -154,21 +154,25 @@ function withConfigDefaults(raw = {}) {
     dmWelcomeMessage:
       typeof raw.dmWelcomeMessage === 'string' && raw.dmWelcomeMessage.trim() !== ''
         ? raw.dmWelcomeMessage
-        : "Assalamu'alaikum *{nama}*, selamat datang di layanan informasi *BAZNAS Sumbawa*.\n\nSilakan balas dengan angka berikut:\n*1* - Nomor Rekening Zakat/Infak\n*2* - Informasi QRIS\n*3* - Alamat & Jam Layanan Kantor",
+        : "Assalamu'alaikum Warahmatullahi Wabarakatuh *{nama}*,\nSelamat datang di Layanan Informasi Digital *BAZNAS Kabupaten Sumbawa*.\n\nSilakan balas dengan mengetik *angka* di bawah ini:\n*1* - Nomor Rekening Resmi Zakat & Infak\n*2* - Pembayaran QRIS & Konfirmasi Transfer\n*3* - Alamat Kantor, Jam Layanan & Kontak\n*4* - Layanan Online & Website Resmi",
     dmMenuItems: Array.isArray(raw.dmMenuItems) && raw.dmMenuItems.length > 0
       ? raw.dmMenuItems
       : [
           {
             keyword: '1',
-            reply: 'Rekening resmi *BAZNAS Kabupaten Sumbawa*:\n- BSI: (silakan isi nomor rekening)\n- Bank NTB Syariah: (silakan isi nomor rekening)\n\nMohon kirimkan bukti transfer jika sudah bertransaksi.'
+            reply: "*Nomor Rekening Resmi a.n. BAZNAS Kabupaten Sumbawa:*\n\n*1. Bank NTB Syariah*\n• Zakat: `0042100208006`\n• Infak: `0042220955015`\n\n*2. BSI (Bank Syariah Indonesia)*\n• Zakat: `0497470526`\n• Infak: `0497465947`\n\n*3. Bank BRI*\n• Zakat: `183501000953534`\n\n_Setelah transfer, mohon kirimkan foto bukti transfer agar segera dicatat oleh petugas kami. Terima kasih._"
           },
           {
             keyword: '2',
-            reply: 'Untuk pembayaran via *QRIS BAZNAS*, silakan scan QRIS resmi yang tersedia di kantor atau minta poster QRIS kepada admin.'
+            reply: "*Pembayaran via QRIS & Konfirmasi Transfer:*\n\nAnda dapat menunaikan Zakat, Infak, dan Sedekah melalui *QRIS resmi BAZNAS Kabupaten Sumbawa* yang tersedia di kantor layanan atau melalui kanal resmi https://baznassumbawa.id.\n\nSetelah bertransaksi, silakan kirimkan bukti transfer/struk ke nomor ini atau ke grup konfirmasi resmi."
           },
           {
             keyword: '3',
-            reply: '*Kantor BAZNAS Kabupaten Sumbawa*\nJam layanan: Senin–Jumat, 08.00–16.00 WITA.'
+            reply: "*Kantor BAZNAS Kabupaten Sumbawa*\n• Alamat: Jl. Hasanuddin No. 01, Kel. Bugis, Kec. Sumbawa (Eks Kantor DPRD Lama)\n• Jam Layanan: Senin–Jumat, 08.00–16.00 WITA\n• WhatsApp Resmi: 082342569646\n• Email: baznaskab.sumbawa@baznas.go.id"
+          },
+          {
+            keyword: '4',
+            reply: "*Layanan Online BAZNAS Kabupaten Sumbawa:*\n\nKunjungi website resmi kami di:\nhttps://baznassumbawa.id\n\nUntuk konsultasi perhitungan zakat (maal/profesi/pertanian) atau pengajuan layanan mustahik, silakan tulis pertanyaan Anda di sini agar dibantu oleh admin kami."
           }
         ]
   };
