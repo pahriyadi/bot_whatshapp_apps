@@ -151,10 +151,15 @@ function withConfigDefaults(raw = {}) {
     smtpPass: typeof raw.smtpPass === 'string' ? raw.smtpPass : '',
     // Fitur Baru: Auto-balas chat pribadi (DM) dengan menu ZIS
     enablePersonalDmReply: Boolean(raw.enablePersonalDmReply),
+    enableDmQrisImage: raw.enableDmQrisImage !== undefined ? Boolean(raw.enableDmQrisImage) : true,
+    dmQrisMenuKeyword: typeof raw.dmQrisMenuKeyword === 'string' && raw.dmQrisMenuKeyword.trim() !== '' ? raw.dmQrisMenuKeyword.trim() : '2',
+    dmQrisImageFile: typeof raw.dmQrisImageFile === 'string' ? raw.dmQrisImageFile : '',
+    enableZakatCalculator: raw.enableZakatCalculator !== undefined ? Boolean(raw.enableZakatCalculator) : true,
+    zakatNisabRupiah: Math.max(0, Number(raw.zakatNisabRupiah) || 0),
     dmWelcomeMessage:
       typeof raw.dmWelcomeMessage === 'string' && raw.dmWelcomeMessage.trim() !== ''
         ? raw.dmWelcomeMessage
-        : "Assalamu'alaikum Warahmatullahi Wabarakatuh *{nama}*,\nSelamat datang di Layanan Informasi Digital *BAZNAS Kabupaten Sumbawa*.\n\nSilakan balas dengan mengetik *angka* di bawah ini:\n*1* - Nomor Rekening Resmi Zakat & Infak\n*2* - Pembayaran QRIS & Konfirmasi Transfer\n*3* - Alamat Kantor, Jam Layanan & Kontak\n*4* - Layanan Online & Website Resmi",
+        : "Assalamu'alaikum Warahmatullahi Wabarakatuh *{nama}*,\nSelamat datang di Layanan Informasi Digital *BAZNAS Kabupaten Sumbawa*.\n\nSilakan balas dengan mengetik *angka* di bawah ini:\n*1* - Nomor Rekening Resmi Zakat & Infak\n*2* - Pembayaran QRIS & Konfirmasi Transfer\n*3* - Alamat Kantor, Jam Layanan & Kontak\n*4* - Layanan Online & Website Resmi\n*5* - Program Unggulan BAZNAS Kab. Sumbawa",
     dmMenuItems: Array.isArray(raw.dmMenuItems) && raw.dmMenuItems.length > 0
       ? raw.dmMenuItems
       : [
@@ -173,6 +178,10 @@ function withConfigDefaults(raw = {}) {
           {
             keyword: '4',
             reply: "*Layanan Online BAZNAS Kabupaten Sumbawa:*\n\nKunjungi website resmi kami di:\nhttps://baznassumbawa.id\n\nUntuk konsultasi perhitungan zakat (maal/profesi/pertanian) atau pengajuan layanan mustahik, silakan tulis pertanyaan Anda di sini agar dibantu oleh admin kami."
+          },
+          {
+            keyword: '5',
+            reply: "*5 Program Unggulan BAZNAS Kabupaten Sumbawa:*\n\n*1. Sumbawa Cerdas (Pendidikan)*\nBeasiswa siswa/mahasiswa kurang mampu & bantuan perlengkapan sekolah.\n\n*2. Sumbawa Sehat (Kesehatan)*\nBantuan biaya pengobatan masyarakat prasejahtera & kasus darurat kesehatan.\n\n*3. Sumbawa Makmur (Ekonomi)*\nBantuan modal usaha UMKM, gerobak usaha, dan pemberdayaan ekonomi produktif.\n\n*4. Sumbawa Peduli (Sosial & Kemanusiaan)*\nPaket sembako, santunan masyarakat rentan, dan aksi BAZNAS Tanggap Bencana.\n\n*5. Sumbawa Taqwa (Keagamaan)*\nDukungan pembinaan keagamaan, insentif guru ngaji/marbot, dan sarana ibadah.\n\nInfo lengkap: https://baznassumbawa.id"
           }
         ]
   };
@@ -661,18 +670,95 @@ async function handlePersonalDmMessage(sock, msg, config, textMsg) {
 
   const nowMs = Date.now();
   const prevMs = lastDmReplyPerSender.get(remoteJid) || 0;
-  // Jika cocok menu angka (1/2/3/4), jeda minimal hanya 2 detik; jika pesan pembuka, jeda 5 menit
+  const displayJid = (msg.key.remoteJidAlt || remoteJid).split('@')[0];
+
+  // 1. Kalkulator zakat: "zakat 10000000" / "zakat 10.000.000" / "zakat 10jt"
+  const zakatAmount = config.enableZakatCalculator ? parseZakatCommand(trimmed) : null;
+  if (zakatAmount !== null) {
+    if (nowMs - prevMs < 2000) return;
+    lastDmReplyPerSender.set(remoteJid, nowMs);
+    await sock.sendMessage(remoteJid, { text: buildZakatReply(zakatAmount, config, senderName) }, { quoted: msg });
+    addLog('info', `Kalkulator zakat (${formatRupiah(zakatAmount)}) ke ${senderName} (${displayJid}).`);
+    return;
+  }
+
+  // Jika cocok menu angka (1/2/3/4/5), jeda minimal hanya 2 detik; jika pesan pembuka, jeda 5 menit
   const minCooldownMs = matchedItem ? 2000 : 5 * 60 * 1000;
   if (nowMs - prevMs < minCooldownMs) return;
 
-  const rawReply = matchedItem ? matchedItem.reply : config.dmWelcomeMessage;
+  let rawReply = matchedItem ? matchedItem.reply : config.dmWelcomeMessage;
   if (!rawReply) return;
+  if (!matchedItem) rawReply = appendWelcomeGuide(rawReply, config);
 
   const replyText = applyTemplateVariables(rawReply, { senderName, groupName: '' });
   lastDmReplyPerSender.set(remoteJid, nowMs);
-  await sock.sendMessage(remoteJid, { text: replyText }, { quoted: msg });
-  const displayJid = (msg.key.remoteJidAlt || remoteJid).split('@')[0];
-  addLog('info', `Auto-balas DM (${matchedItem ? 'Menu ' + matchedItem.keyword : 'Pembuka'}) ke ${senderName} (${displayJid}).`);
+
+  // 2. Gambar QRIS otomatis untuk menu QRIS
+  const qrisPath = getQrisImagePath(config);
+  const isQrisMenu =
+    matchedItem &&
+    config.enableDmQrisImage &&
+    qrisPath &&
+    String(matchedItem.keyword).trim().toLowerCase() === String(config.dmQrisMenuKeyword).trim().toLowerCase();
+
+  if (isQrisMenu) {
+    await sock.sendMessage(remoteJid, { image: fs.readFileSync(qrisPath), caption: replyText }, { quoted: msg });
+  } else {
+    await sock.sendMessage(remoteJid, { text: replyText }, { quoted: msg });
+  }
+  addLog('info', `Auto-balas DM (${matchedItem ? 'Menu ' + matchedItem.keyword + (isQrisMenu ? ' + QRIS' : '') : 'Pembuka'}) ke ${senderName} (${displayJid}).`);
+}
+
+function formatRupiah(n) {
+  return 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+}
+
+function parseZakatCommand(text) {
+  const m = String(text || '').trim().toLowerCase().match(/^zakat\s+(?:rp\.?\s*)?([\d.,]+)\s*(jt|juta|rb|ribu|k|m|miliar)?$/);
+  if (!m) return null;
+  const base = Number(m[1].replace(/\./g, '').replace(',', '.'));
+  if (!Number.isFinite(base) || base <= 0) return null;
+  const mult = { jt: 1e6, juta: 1e6, rb: 1e3, ribu: 1e3, k: 1e3, m: 1e9, miliar: 1e9 }[m[2]] || 1;
+  const amount = base * mult;
+  return amount > 0 && amount < 1e15 ? amount : null;
+}
+
+function buildZakatReply(amount, config, senderName) {
+  const zakat = amount * 0.025;
+  const nisab = Number(config.zakatNisabRupiah) || 0;
+  const lines = [
+    '*Kalkulator Zakat BAZNAS Kabupaten Sumbawa*',
+    '',
+    `Bapak/Ibu *${senderName}*, berikut perhitungannya:`,
+    `• Harta / penghasilan: *${formatRupiah(amount)}*`,
+    `• Zakat (2,5%): *${formatRupiah(zakat)}*`
+  ];
+  if (nisab > 0) {
+    lines.push('');
+    lines.push(
+      amount >= nisab
+        ? `Harta Anda telah mencapai nisab (${formatRupiah(nisab)}), sehingga *wajib zakat*.`
+        : `Harta Anda belum mencapai nisab (${formatRupiah(nisab)}). Zakat belum wajib, namun Anda tetap dapat berinfak/bersedekah.`
+    );
+  }
+  lines.push('');
+  lines.push('_Perhitungan ini bersifat perkiraan (zakat maal/penghasilan 2,5%). Untuk konsultasi lebih lanjut, silakan hubungi admin kami._');
+  lines.push('');
+  lines.push('Ketik *1* untuk melihat nomor rekening resmi, atau *2* untuk pembayaran via QRIS.');
+  return lines.join('\n');
+}
+
+function appendWelcomeGuide(text, config) {
+  if (!config.enableZakatCalculator) return text;
+  if (/zakat\s+10/i.test(text)) return text;
+  return `${text}\n\n*Kalkulator Zakat:*\nKetik *zakat* diikuti nominal harta/penghasilan Anda.\nContoh: *zakat 10000000* atau *zakat 10jt*`;
+}
+
+function getQrisImagePath(config) {
+  const file = path.basename(String(config.dmQrisImageFile || ''));
+  if (!file) return null;
+  const full = path.join(DATA_DIR, file);
+  return fs.existsSync(full) ? full : null;
 }
 
 async function startBot() {
@@ -1175,5 +1261,7 @@ module.exports = {
   addAuditLog,
   exportBackupBundle,
   restoreBackupBundle,
+  parseZakatCommand,
+  buildZakatReply,
   getBotState
 };

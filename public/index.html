@@ -266,7 +266,50 @@
                     <textarea id="dmWelcomeMessage" rows="4"></textarea>
                   </div>
                   <div id="dmMenuList"></div>
-                  <div class="form-hint">Jika pengirim mengetik kata kunci (misal <code>1</code>, <code>2</code>, <code>3</code>), bot membalas sesuai menu di atas.</div>
+                  <div class="form-hint">Jika pengirim mengetik kata kunci (misal <code>1</code>, <code>2</code>, <code>3</code>, <code>4</code>, <code>5</code>), bot membalas sesuai menu di atas.</div>
+
+                  <div class="template-row" style="margin-top: 14px;">
+                    <label class="checkbox-row" style="margin-bottom: 8px; font-weight: 600;">
+                      <input type="checkbox" id="enableDmQrisImage" />
+                      Kirim Gambar QRIS Otomatis pada Menu
+                      <input type="text" id="dmQrisMenuKeyword" value="2" style="width: 60px; padding: 4px 8px;" />
+                    </label>
+                    <div id="qrisAlert" class="alert"></div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start;">
+                      <img id="qrisPreview" alt="Preview QRIS" style="display: none; width: 140px; border: 1px solid var(--border); border-radius: 8px; background: #fff;" />
+                      <div style="flex: 1; min-width: 220px;">
+                        <input type="file" id="qrisFileInput" accept="image/png,image/jpeg,image/webp" />
+                        <div class="actions" style="margin-top: 8px;">
+                          <button type="button" class="btn" id="uploadQrisBtn">Upload Gambar QRIS</button>
+                          <button type="button" class="btn btn-danger" id="deleteQrisBtn">Hapus</button>
+                        </div>
+                        <div class="form-hint" id="qrisStatusHint">Belum ada gambar QRIS. Format PNG/JPG/WEBP, maks 3 MB.</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="template-row">
+                    <label class="checkbox-row" style="margin-bottom: 8px; font-weight: 600;">
+                      <input type="checkbox" id="enableZakatCalculator" />
+                      Aktifkan Kalkulator Zakat via Chat (ketik: <code>zakat 10000000</code>)
+                    </label>
+                    <div class="inline-grid">
+                      <div class="form-group" style="margin-bottom: 0;">
+                        <label for="zakatNisabRupiah">Nisab (Rupiah, 0 = tidak ditampilkan)</label>
+                        <input type="number" id="zakatNisabRupiah" min="0" value="0" />
+                        <div class="form-hint">Isi sesuai ketetapan nisab terbaru (misal setara 85 gram emas).</div>
+                      </div>
+                      <div class="form-group" style="margin-bottom: 0;">
+                        <label for="zakatTestInput">Coba Kalkulator</label>
+                        <div style="display: flex; gap: 6px;">
+                          <input type="text" id="zakatTestInput" value="zakat 10jt" />
+                          <button type="button" class="btn" id="zakatTestBtn">Coba</button>
+                        </div>
+                      </div>
+                    </div>
+                    <pre id="zakatTestOutput" style="display: none; white-space: pre-wrap; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px; font-size: 0.84rem;"></pre>
+                    <div class="form-hint">Panduan cara pakai kalkulator otomatis ditambahkan ke Pesan Pembuka saat fitur ini aktif.</div>
+                  </div>
                 </div>
               </div>
 

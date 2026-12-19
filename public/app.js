@@ -479,6 +479,78 @@ function addDmMenuRow(keyword = '', reply = '') {
 
 addDmMenuBtn.addEventListener('click', () => addDmMenuRow('', ''));
 
+// --- QRIS & Kalkulator Zakat ---
+const qrisPreview = document.getElementById('qrisPreview');
+const qrisStatusHint = document.getElementById('qrisStatusHint');
+const qrisAlert = document.getElementById('qrisAlert');
+
+function showQrisAlert(message, isError = false) {
+  qrisAlert.textContent = message;
+  qrisAlert.className = `alert show ${isError ? 'alert-error' : 'alert-success'}`;
+}
+
+function refreshQrisPreview(hasImage) {
+  if (hasImage) {
+    qrisPreview.src = `${API_BASE}api/qris/image?t=${Date.now()}`;
+    qrisPreview.style.display = 'block';
+    qrisStatusHint.textContent = 'Gambar QRIS aktif dan akan dikirim bersama balasan menu.';
+  } else {
+    qrisPreview.removeAttribute('src');
+    qrisPreview.style.display = 'none';
+    qrisStatusHint.textContent = 'Belum ada gambar QRIS. Format PNG/JPG/WEBP, maks 3 MB.';
+  }
+}
+
+document.getElementById('uploadQrisBtn').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  const input = document.getElementById('qrisFileInput');
+  const file = input.files && input.files[0];
+  if (!file) return showQrisAlert('Pilih file gambar QRIS terlebih dahulu.', true);
+  if (file.size > 3 * 1024 * 1024) return showQrisAlert('Ukuran gambar QRIS maksimal 3 MB.', true);
+  btn.disabled = true;
+  try {
+    const dataUrl = await readFileAsDataUrl(file);
+    const res = await apiFetch('api/qris/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl, filename: file.name })
+    });
+    input.value = '';
+    refreshQrisPreview(true);
+    showQrisAlert(res.message);
+  } catch (err) {
+    showQrisAlert(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('deleteQrisBtn').addEventListener('click', async () => {
+  if (!confirm('Hapus gambar QRIS?')) return;
+  try {
+    const res = await apiFetch('api/qris/delete', { method: 'POST' });
+    refreshQrisPreview(false);
+    showQrisAlert(res.message);
+  } catch (err) {
+    showQrisAlert(err.message, true);
+  }
+});
+
+document.getElementById('zakatTestBtn').addEventListener('click', async () => {
+  const out = document.getElementById('zakatTestOutput');
+  out.style.display = 'block';
+  try {
+    const res = await apiFetch('api/zakat/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: document.getElementById('zakatTestInput').value })
+    });
+    out.textContent = res.reply;
+  } catch (err) {
+    out.textContent = err.message;
+  }
+});
+
 function syncFeatureVisibility() {
   document.getElementById('groupTemplatesBody').style.display =
     document.getElementById('enablePerGroupTemplates').checked ? 'block' : 'none';
@@ -625,6 +697,11 @@ async function loadConfigForm() {
     for (const item of config.dmMenuItems || []) {
       addDmMenuRow(item.keyword, item.reply);
     }
+    document.getElementById('enableDmQrisImage').checked = config.enableDmQrisImage !== false;
+    document.getElementById('dmQrisMenuKeyword').value = config.dmQrisMenuKeyword || '2';
+    document.getElementById('enableZakatCalculator').checked = config.enableZakatCalculator !== false;
+    document.getElementById('zakatNisabRupiah').value = config.zakatNisabRupiah || 0;
+    refreshQrisPreview(Boolean(config.hasQrisImage));
     document.getElementById('enableLogoutEmail').checked = Boolean(config.enableLogoutEmail);
     document.getElementById('logoutAlertEmailTo').value = config.logoutAlertEmailTo || '';
     document.getElementById('smtpHost').value = config.smtpHost || 'mail.baznassumbawa.id';
@@ -727,6 +804,10 @@ configForm.addEventListener('submit', async (e) => {
       enablePersonalDmReply: document.getElementById('enablePersonalDmReply').checked,
       dmWelcomeMessage: document.getElementById('dmWelcomeMessage').value,
       dmMenuItems,
+      enableDmQrisImage: document.getElementById('enableDmQrisImage').checked,
+      dmQrisMenuKeyword: document.getElementById('dmQrisMenuKeyword').value.trim() || '2',
+      enableZakatCalculator: document.getElementById('enableZakatCalculator').checked,
+      zakatNisabRupiah: Number(document.getElementById('zakatNisabRupiah').value) || 0,
       enableLogoutEmail: document.getElementById('enableLogoutEmail').checked,
       logoutAlertEmailTo: document.getElementById('logoutAlertEmailTo').value.trim(),
       smtpHost: document.getElementById('smtpHost').value.trim() || 'mail.baznassumbawa.id',

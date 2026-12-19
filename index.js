@@ -27,6 +27,8 @@ const {
   addAuditLog,
   exportBackupBundle,
   restoreBackupBundle,
+  parseZakatCommand,
+  buildZakatReply,
   getBotState
 } = require('./src/bot');
 
@@ -391,6 +393,69 @@ router.post('/api/branding/reset', requireAuth, (req, res) => {
   }
 });
 
+// Gambar QRIS untuk menu DM
+router.get('/api/qris/image', requireAuth, (req, res) => {
+  const cfg = loadConfig();
+  const file = path.basename(String(cfg.dmQrisImageFile || ''));
+  const full = file ? path.join(DATA_DIR, file) : null;
+  if (!full || !fs.existsSync(full)) {
+    return res.status(404).json({ ok: false, error: 'Gambar QRIS belum diupload.' });
+  }
+  res.setHeader('Cache-Control', 'no-cache');
+  return res.sendFile(full);
+});
+
+router.post('/api/qris/upload', requireAuth, (req, res) => {
+  try {
+    const match = String(req.body?.dataUrl || '').match(/^data:([^;]*);base64,(.+)$/);
+    if (!match) {
+      return res.status(400).json({ ok: false, error: 'Format file gambar tidak valid.' });
+    }
+    const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/webp': 'webp' };
+    let ext = extMap[match[1].toLowerCase().trim()];
+    if (!ext) {
+      const fileExt = path.extname(String(req.body?.filename || '')).toLowerCase().replace('.', '');
+      if (['png', 'jpg', 'jpeg', 'webp'].includes(fileExt)) ext = fileExt === 'jpeg' ? 'jpg' : fileExt;
+    }
+    if (!ext) {
+      return res.status(400).json({ ok: false, error: 'Gunakan gambar PNG, JPG, atau WEBP untuk QRIS.' });
+    }
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length > 3 * 1024 * 1024) {
+      return res.status(400).json({ ok: false, error: 'Ukuran gambar QRIS maksimal 3 MB.' });
+    }
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+
+    const filename = `qris.${ext}`;
+    for (const old of ['qris.png', 'qris.jpg', 'qris.webp']) {
+      if (old !== filename && fs.existsSync(path.join(DATA_DIR, old))) fs.unlinkSync(path.join(DATA_DIR, old));
+    }
+    fs.writeFileSync(path.join(DATA_DIR, filename), buffer);
+    saveConfig({ ...loadConfig(), dmQrisImageFile: filename });
+    addAuditLog({ adminEmail: req.adminUser?.email, ip: getClientIp(req), action: 'UPLOAD_QRIS', detail: 'Mengupload gambar QRIS menu DM' });
+    return res.json({ ok: true, message: 'Gambar QRIS berhasil disimpan.' });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: `Gagal mengupload QRIS: ${err.message}` });
+  }
+});
+
+router.post('/api/qris/delete', requireAuth, (req, res) => {
+  const cfg = loadConfig();
+  const file = path.basename(String(cfg.dmQrisImageFile || ''));
+  if (file && fs.existsSync(path.join(DATA_DIR, file))) fs.unlinkSync(path.join(DATA_DIR, file));
+  saveConfig({ ...cfg, dmQrisImageFile: '' });
+  return res.json({ ok: true, message: 'Gambar QRIS dihapus.' });
+});
+
+// Uji kalkulator zakat dari dashboard (tanpa WhatsApp)
+router.post('/api/zakat/preview', requireAuth, (req, res) => {
+  const amount = parseZakatCommand(String(req.body?.text || ''));
+  if (amount === null) {
+    return res.status(400).json({ ok: false, error: 'Format tidak dikenali. Contoh: zakat 10000000 atau zakat 10jt' });
+  }
+  return res.json({ ok: true, reply: buildZakatReply(amount, loadConfig(), 'Bapak/Ibu') });
+});
+
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
 const loginAttempts = new Map();
@@ -631,6 +696,11 @@ router.get('/api/config', requireAuth, (req, res) => {
       enablePersonalDmReply: cfg.enablePersonalDmReply,
       dmWelcomeMessage: cfg.dmWelcomeMessage,
       dmMenuItems: cfg.dmMenuItems,
+      enableDmQrisImage: cfg.enableDmQrisImage,
+      dmQrisMenuKeyword: cfg.dmQrisMenuKeyword,
+      hasQrisImage: Boolean(cfg.dmQrisImageFile && fs.existsSync(path.join(DATA_DIR, path.basename(cfg.dmQrisImageFile)))),
+      enableZakatCalculator: cfg.enableZakatCalculator,
+      zakatNisabRupiah: cfg.zakatNisabRupiah,
       enableLogoutAlert: cfg.enableLogoutAlert,
       logoutAlertWebhookUrl: cfg.logoutAlertWebhookUrl,
       enableLogoutEmail: cfg.enableLogoutEmail,
@@ -709,6 +779,10 @@ router.post('/api/config', requireAuth, (req, res) => {
             .map((m) => ({ keyword: String(m?.keyword || '').trim(), reply: String(m?.reply || '').trim() }))
             .filter((m) => m.keyword && m.reply)
         : current.dmMenuItems,
+      enableDmQrisImage: body.enableDmQrisImage !== undefined ? Boolean(body.enableDmQrisImage) : current.enableDmQrisImage,
+      dmQrisMenuKeyword: typeof body.dmQrisMenuKeyword === 'string' && body.dmQrisMenuKeyword.trim() !== '' ? body.dmQrisMenuKeyword.trim() : current.dmQrisMenuKeyword,
+      enableZakatCalculator: body.enableZakatCalculator !== undefined ? Boolean(body.enableZakatCalculator) : current.enableZakatCalculator,
+      zakatNisabRupiah: body.zakatNisabRupiah !== undefined ? Math.max(0, Number(body.zakatNisabRupiah) || 0) : current.zakatNisabRupiah,
       enableLogoutAlert: body.enableLogoutAlert !== undefined ? Boolean(body.enableLogoutAlert) : current.enableLogoutAlert,
       logoutAlertWebhookUrl: typeof body.logoutAlertWebhookUrl === 'string' ? body.logoutAlertWebhookUrl.trim() : current.logoutAlertWebhookUrl,
       enableLogoutEmail: body.enableLogoutEmail !== undefined ? Boolean(body.enableLogoutEmail) : current.enableLogoutEmail,
