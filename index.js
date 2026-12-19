@@ -2,7 +2,17 @@ const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { exec } = require('child_process');
+const { exec, execSync } = require('child_process');
+const pkg = require('./package.json');
+
+const APP_VERSION = pkg.version || '2.0.0';
+const APP_COMMIT = (() => {
+  try {
+    return execSync('git rev-parse --short HEAD', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8').trim();
+  } catch {
+    return 'unknown';
+  }
+})();
 const {
   startBot,
   reconnectBot,
@@ -277,8 +287,28 @@ router.get('/health', (req, res) => {
   const state = getBotState();
   res.json({
     ok: true,
+    version: APP_VERSION,
+    commit: APP_COMMIT,
     botStatus: state.status,
     uptimeSeconds: Math.floor(process.uptime())
+  });
+});
+
+router.get('/api/changelog', requireAuth, (req, res) => {
+  const changelogPath = path.join(__dirname, 'CHANGELOG.md');
+  let content = '';
+  try {
+    if (fs.existsSync(changelogPath)) {
+      content = fs.readFileSync(changelogPath, 'utf8');
+    }
+  } catch {
+    content = '';
+  }
+  res.json({
+    ok: true,
+    version: APP_VERSION,
+    commit: APP_COMMIT,
+    content
   });
 });
 
@@ -645,6 +675,8 @@ router.get('/api/status', requireAuth, (req, res) => {
   const cfg = loadConfig();
   res.json({
     ok: true,
+    version: APP_VERSION,
+    commit: APP_COMMIT,
     status: state.status,
     qrDataUrl: state.qrDataUrl,
     lastUpdated: state.lastUpdated,

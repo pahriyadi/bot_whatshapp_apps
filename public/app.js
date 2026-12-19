@@ -159,6 +159,16 @@ function renderStatus(data) {
   navBroadcast.style.display = data.enableManualBroadcast === false ? 'none' : 'flex';
   navRiwayat.style.display = data.enableTransferHistory === false ? 'none' : 'flex';
 
+  if (data.version) {
+    const vText = `v${data.version}`;
+    const vBadge = document.getElementById('appVersionBadge');
+    const cvBadge = document.getElementById('changelogVersionBadge');
+    const ccBadge = document.getElementById('changelogCommitBadge');
+    if (vBadge) vBadge.textContent = vText;
+    if (cvBadge) cvBadge.textContent = vText;
+    if (ccBadge) ccBadge.textContent = `commit: ${data.commit || '-'}`;
+  }
+
   uptimeText.textContent = formatUptime(data.uptimeSeconds);
   repliesCount.textContent = String(data.stats?.repliesSent ?? 0);
 
@@ -1211,9 +1221,25 @@ resetBrandingBtn.addEventListener('click', async () => {
   }
 });
 
+const appVersionBadge = document.getElementById('appVersionBadge');
+if (appVersionBadge) {
+  appVersionBadge.addEventListener('click', () => switchTab('tab-audit'));
+}
+
+async function fetchChangelog() {
+  try {
+    const res = await apiFetch('api/changelog');
+    const box = document.getElementById('changelogBox');
+    if (box) box.textContent = res.content || 'Belum ada catatan pembaruan.';
+  } catch {
+    // ignore
+  }
+}
+
 loadConfigForm();
 fetchStatus();
 fetchContacts();
 fetchSchedules();
 fetchAuditLogs();
+fetchChangelog();
 setInterval(fetchStatus, 3000);

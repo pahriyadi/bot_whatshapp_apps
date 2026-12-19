@@ -17,7 +17,7 @@
           style="border-radius: 9px; flex-shrink: 0; object-fit: contain;" />
         <div>
           <h1 class="brand-title">Bot WA BAZNAS</h1>
-          <p class="brand-sub">Auto-balas bukti transfer</p>
+          <p class="brand-sub">Auto-balas bukti transfer <span id="appVersionBadge" class="badge badge-info" style="padding: 1px 7px; font-size: 0.72rem; cursor: pointer;">v2.0.0</span></p>
         </div>
       </div>
       <button type="button" class="nav-item active" data-tab="tab-koneksi">Koneksi &amp; Status</button>
@@ -278,7 +278,9 @@
                     <textarea id="dmWelcomeMessage" rows="4"></textarea>
                   </div>
                   <div id="dmMenuList"></div>
-                  <div class="form-hint">Jika pengirim mengetik kata kunci (misal <code>1</code>, <code>2</code>, <code>3</code>, <code>4</code>, <code>5</code>), bot membalas sesuai menu di atas.</div>
+                  <div class="form-hint">Jika pengirim mengetik kata kunci (misal <code>1</code>, <code>2</code>,
+                    <code>3</code>, <code>4</code>, <code>5</code>), bot membalas sesuai menu di atas.
+                  </div>
 
                   <div class="template-row" style="margin-top: 14px;">
                     <label class="checkbox-row" style="margin-bottom: 8px; font-weight: 600;">
@@ -288,14 +290,16 @@
                     </label>
                     <div id="qrisAlert" class="alert"></div>
                     <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start;">
-                      <img id="qrisPreview" alt="Preview QRIS" style="display: none; width: 140px; border: 1px solid var(--border); border-radius: 8px; background: #fff;" />
+                      <img id="qrisPreview" alt="Preview QRIS"
+                        style="display: none; width: 140px; border: 1px solid var(--border); border-radius: 8px; background: #fff;" />
                       <div style="flex: 1; min-width: 220px;">
                         <input type="file" id="qrisFileInput" accept="image/png,image/jpeg,image/webp" />
                         <div class="actions" style="margin-top: 8px;">
                           <button type="button" class="btn" id="uploadQrisBtn">Upload Gambar QRIS</button>
                           <button type="button" class="btn btn-danger" id="deleteQrisBtn">Hapus</button>
                         </div>
-                        <div class="form-hint" id="qrisStatusHint">Belum ada gambar QRIS. Format PNG/JPG/WEBP, maks 3 MB.</div>
+                        <div class="form-hint" id="qrisStatusHint">Belum ada gambar QRIS. Format PNG/JPG/WEBP, maks 3
+                          MB.</div>
                       </div>
                     </div>
                   </div>
@@ -319,8 +323,10 @@
                         </div>
                       </div>
                     </div>
-                    <pre id="zakatTestOutput" style="display: none; white-space: pre-wrap; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px; font-size: 0.84rem;"></pre>
-                    <div class="form-hint">Panduan cara pakai kalkulator otomatis ditambahkan ke Pesan Pembuka saat fitur ini aktif.</div>
+                    <pre id="zakatTestOutput"
+                      style="display: none; white-space: pre-wrap; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px; font-size: 0.84rem;"></pre>
+                    <div class="form-hint">Panduan cara pakai kalkulator otomatis ditambahkan ke Pesan Pembuka saat
+                      fitur ini aktif.</div>
                   </div>
                 </div>
               </div>
@@ -602,8 +608,19 @@
           </section>
         </div>
 
-        <!-- TAB 6: AUDIT LOG & BACKUP -->
+        <!-- TAB 6: AUDIT LOG, BACKUP & VERSI -->
         <div class="tab-panel" id="tab-audit">
+          <section class="card col-12">
+            <h2>
+              Versi Aplikasi &amp; Catatan Pembaruan
+              <span class="actions">
+                <span class="badge badge-success" id="changelogVersionBadge">v2.0.0</span>
+                <span class="badge badge-info" id="changelogCommitBadge">commit: -</span>
+              </span>
+            </h2>
+            <pre id="changelogBox" style="white-space: pre-wrap; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 14px; max-height: 360px; overflow-y: auto; font-family: inherit; font-size: 0.86rem; line-height: 1.55; margin: 0;">Memuat catatan pembaruan...</pre>
+          </section>
+
           <section class="card col-12">
             <h2>
               Backup &amp; Restore Data Sistem

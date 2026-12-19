@@ -1,6 +1,6 @@
 {
   "name": "bot-wa-baznas",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Bot WhatsApp otomatis membalas bukti transfer zakat di grup BAZNAS",
   "main": "index.js",
   "scripts": {
