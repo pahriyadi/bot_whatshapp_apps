@@ -222,10 +222,9 @@ function renderStatus(data) {
         (g) => `
         <div class="group-row">
           <span>${escapeHtml(g.subject || '(Tanpa Nama)')}</span>
-          ${
-            g.isTarget
-              ? '<span class="badge badge-success">TARGET AKTIF</span>'
-              : '<span class="brand-sub">Bukan target</span>'
+          ${g.isTarget
+            ? '<span class="badge badge-success">TARGET AKTIF</span>'
+            : '<span class="brand-sub">Bukan target</span>'
           }
         </div>
       `

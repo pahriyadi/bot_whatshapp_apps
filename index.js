@@ -734,11 +734,11 @@ router.post('/api/config', requireAuth, (req, res) => {
 
     const groupTemplates = Array.isArray(body.groupTemplates)
       ? body.groupTemplates
-          .map((t) => ({
-            groupKeyword: String(t?.groupKeyword || '').trim(),
-            replyText: String(t?.replyText || '').trim()
-          }))
-          .filter((t) => t.groupKeyword && t.replyText)
+        .map((t) => ({
+          groupKeyword: String(t?.groupKeyword || '').trim(),
+          replyText: String(t?.replyText || '').trim()
+        }))
+        .filter((t) => t.groupKeyword && t.replyText)
       : current.groupTemplates;
 
     const workingDays = Array.isArray(body.workingDays)
@@ -776,8 +776,8 @@ router.post('/api/config', requireAuth, (req, res) => {
       dmWelcomeMessage: typeof body.dmWelcomeMessage === 'string' ? body.dmWelcomeMessage : current.dmWelcomeMessage,
       dmMenuItems: Array.isArray(body.dmMenuItems)
         ? body.dmMenuItems
-            .map((m) => ({ keyword: String(m?.keyword || '').trim(), reply: String(m?.reply || '').trim() }))
-            .filter((m) => m.keyword && m.reply)
+          .map((m) => ({ keyword: String(m?.keyword || '').trim(), reply: String(m?.reply || '').trim() }))
+          .filter((m) => m.keyword && m.reply)
         : current.dmMenuItems,
       enableDmQrisImage: body.enableDmQrisImage !== undefined ? Boolean(body.enableDmQrisImage) : current.enableDmQrisImage,
       dmQrisMenuKeyword: typeof body.dmQrisMenuKeyword === 'string' && body.dmQrisMenuKeyword.trim() !== '' ? body.dmQrisMenuKeyword.trim() : current.dmQrisMenuKeyword,
